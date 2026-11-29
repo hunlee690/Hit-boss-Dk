@@ -37,6 +37,8 @@ namespace HitBoss.Items.Editor
             EditorGUILayout.PropertyField(spinManager);
             EditorGUILayout.PropertyField(mainMenu);
             EditorGUILayout.PropertyField(statusText);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("categoryFilterRoot"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("categoryFilterButtons"), true);
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Items For Sale", EditorStyles.boldLabel);
 

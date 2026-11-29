@@ -25,6 +25,9 @@ namespace HitBoss.Items
         public SpinManager spinManager;
         public MainMenu mainMenu;
         public TMP_Text statusText;
+        [Header("Item Category Filters")]
+        public GameObject categoryFilterRoot;
+        public UnityEngine.UI.Button[] categoryFilterButtons;
         public List<ShopOffer> offers = new List<ShopOffer>();
 
         [SerializeField, HideInInspector]
@@ -34,6 +37,49 @@ namespace HitBoss.Items
         bool showingSpins;
         bool showingGemPacks;
         ShopCurrency spinCurrency;
+        int selectedCategory = -1;
+        void LateUpdate()
+        {
+            if (!open || content == null) return;
+            var grid = content.GetComponent<UnityEngine.UI.GridLayoutGroup>();
+            var viewport = content.parent as RectTransform;
+            if (grid == null || viewport == null) return;
+            int columns = Mathf.Clamp(Mathf.FloorToInt((viewport.rect.width - grid.padding.horizontal + grid.spacing.x) / (grid.cellSize.x + grid.spacing.x)), 1, 3);
+            if (grid.constraintCount != columns) grid.constraintCount = columns;
+        }
+
+        void Awake()
+        {
+            if (categoryFilterButtons == null) return;
+            for (int i = 0; i < categoryFilterButtons.Length; i++)
+            {
+                int category = i - 1;
+                if (categoryFilterButtons[i] != null)
+                    categoryFilterButtons[i].onClick.AddListener(() => SelectCategory(category));
+            }
+        }
+
+        public void SelectCategory(int category)
+        {
+            selectedCategory = Mathf.Clamp(category, -1, 3);
+            Refresh();
+            var scroll = content != null ? content.GetComponentInParent<UnityEngine.UI.ScrollRect>() : null;
+            if (scroll != null) { scroll.StopMovement(); scroll.verticalNormalizedPosition = 1; }
+        }
+
+        void RefreshFilters()
+        {
+            bool visible = open && !showingSpins && !showingGemPacks;
+            if (categoryFilterRoot != null) categoryFilterRoot.SetActive(visible);
+            if (categoryFilterButtons == null) return;
+            for (int i = 0; i < categoryFilterButtons.Length; i++)
+            {
+                var button = categoryFilterButtons[i];
+                if (button == null) continue;
+                var text = button.GetComponentInChildren<TMP_Text>(true);
+                if (text != null) text.color = i - 1 == selectedCategory ? new Color(1f,.88f,.25f) : Color.white;
+            }
+        }
 
         public bool SyncOffersFromCustomization()
         {
@@ -176,6 +222,7 @@ namespace HitBoss.Items
         {
             if (!open || content == null)
                 return;
+            RefreshFilters();
 
             for (int i = content.childCount - 1; i >= 0; i--)
             {
@@ -232,6 +279,8 @@ namespace HitBoss.Items
 
                 if (item == null)
                     continue;
+                if (selectedCategory >= 0 && (int)item.category != selectedCategory)
+                    continue;
 
                 var row = Instantiate(rowPrefab, content);
                 row.gameObject.SetActive(true);
@@ -251,7 +300,7 @@ namespace HitBoss.Items
 
             SetStatus(
                 visible == 0
-                    ? "No items are on sale. Add offers in Shop Manager."
+                    ? "No items in this category."
                     : "ITEM SHOP"
             );
         }
@@ -307,7 +356,7 @@ namespace HitBoss.Items
 
         public void Buy(ShopOffer offer)
         {
-            if (offer == null || ItemManager.Instance == null)
+            if (offer == null || !offer.available || !offers.Contains(offer) || ItemManager.Instance == null)
                 return;
 
             bool bought = ItemManager.Instance.TryPurchase(
