@@ -4,6 +4,7 @@ using System.Text;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using HitBoss.Ads;
 
 namespace HitBoss.Multiplayer.Skate
 {
@@ -403,6 +404,7 @@ namespace HitBoss.Multiplayer.Skate
                 var manager = RoomManager.Instance;
                 if (manager != null && manager.Busy) return;
                 returningToMenu = true;
+                LevelPlayAdsManager.Instance?.ShowMatchEndInterstitial();
                 if (pauseMenu != null) pauseMenu.QuitMatch();
                 else if (manager != null) _ = manager.LeaveAsync();
                 else if (MatchConnection.Instance != null) _ = MatchConnection.Instance.ReturnToMenuAsync();
