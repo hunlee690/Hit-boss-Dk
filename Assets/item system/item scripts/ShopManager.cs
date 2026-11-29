@@ -21,6 +21,7 @@ namespace HitBoss.Items
         public Transform content;
         public ShopItemRow rowPrefab;
         public ShopSpinCard spinCardPrefab;
+        public HitBoss.Purchases.GemPackCard gemPackPrefab;
         public SpinManager spinManager;
         public MainMenu mainMenu;
         public TMP_Text statusText;
@@ -31,6 +32,7 @@ namespace HitBoss.Items
 
         bool open;
         bool showingSpins;
+        bool showingGemPacks;
         ShopCurrency spinCurrency;
 
         public bool SyncOffersFromCustomization()
@@ -130,6 +132,7 @@ namespace HitBoss.Items
 
             open = true;
             showingSpins = false;
+            showingGemPacks = false;
 
             if (content != null)
                 content.gameObject.SetActive(true);
@@ -141,12 +144,24 @@ namespace HitBoss.Items
         {
             open = true;
             showingSpins = true;
+            showingGemPacks = false;
             spinCurrency = currency;
 
             if (content != null)
                 content.gameObject.SetActive(true);
 
             Refresh();
+        }
+
+        public void OpenGemPacks()
+        {
+            open = true;
+            showingSpins = false;
+            showingGemPacks = true;
+            if (content != null) content.gameObject.SetActive(true);
+            Refresh();
+            var manager = HitBoss.Purchases.GemPurchaseManager.Instance;
+            if (manager != null) _ = manager.ConnectAsync();
         }
 
         public void Hide()
@@ -167,11 +182,26 @@ namespace HitBoss.Items
                 GameObject child = content.GetChild(i).gameObject;
 
                 if ((rowPrefab != null && child == rowPrefab.gameObject) ||
-                    (spinCardPrefab != null && child == spinCardPrefab.gameObject))
+                    (spinCardPrefab != null && child == spinCardPrefab.gameObject) ||
+                    (gemPackPrefab != null && child == gemPackPrefab.gameObject))
                     continue;
 
                 child.SetActive(false);
                 Destroy(child);
+            }
+
+            if (showingGemPacks)
+            {
+                if (gemPackPrefab != null)
+                    foreach (string id in HitBoss.Purchases.GemProducts.Ids)
+                    {
+                        var card = Instantiate(gemPackPrefab, content);
+                        card.name = "Gem Pack - " + id;
+                        card.gameObject.SetActive(true);
+                        card.Setup(id);
+                    }
+                SetStatus("GEM PACKS");
+                return;
             }
 
             if (showingSpins)

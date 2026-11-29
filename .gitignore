@@ -44,6 +44,12 @@
 ExportedObj/
 .consulo/
 *.csproj
+!HitBossBackendCCM/HitBossBackend.csproj
+!HitBossBackendTests/HitBossBackendTests.csproj
+/HitBossBackendCCM/bin/
+/HitBossBackendCCM/obj/
+/HitBossBackendTests/bin/
+/HitBossBackendTests/obj/
 *.unityproj
 *.sln
 *.slnx

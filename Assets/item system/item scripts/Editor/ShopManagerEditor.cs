@@ -33,6 +33,7 @@ namespace HitBoss.Items.Editor
             EditorGUILayout.PropertyField(content);
             EditorGUILayout.PropertyField(rowPrefab);
             EditorGUILayout.PropertyField(spinCardPrefab);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("gemPackPrefab"));
             EditorGUILayout.PropertyField(spinManager);
             EditorGUILayout.PropertyField(mainMenu);
             EditorGUILayout.PropertyField(statusText);
