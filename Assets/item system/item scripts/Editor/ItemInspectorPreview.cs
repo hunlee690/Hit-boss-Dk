@@ -18,7 +18,7 @@ namespace HitBoss.Items.Editor
         Vector2 orbit = new Vector2(145, 10);
 
         public void Draw(Rect rect, PlayerCustomizationManager.CustomizationItem item, Material replacement,
-            Color color, float metallic, float roughness, float alpha)
+            Color color, float metallic, float roughness, float alpha, bool overrideTexture = false, Texture2D baseTexture = null)
         {
             if (item == null) return;
             if (current != item || utility == null) Build(item);
@@ -49,6 +49,11 @@ namespace HitBoss.Items.Editor
                 var m = materials[i];
                 m.shader = source.shader;
                 m.CopyPropertiesFromMaterial(source);
+                if (overrideTexture)
+                {
+                    if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", baseTexture);
+                    if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", baseTexture);
+                }
                 if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
                 if (m.HasProperty("_Color")) m.SetColor("_Color", color);
                 if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);

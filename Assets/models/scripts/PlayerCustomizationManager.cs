@@ -92,6 +92,8 @@ public class PlayerCustomizationManager : MonoBehaviour
     public TMP_Text selectedItemNameText;
     public Button equipButton;
     public TMP_Text equipButtonText;
+    public TMP_Text collectionTitle;
+    public TMP_Text collectionCount;
 
     [Header("Item Preview Settings")]
     public ItemPreviewSettings itemPreviewSettings = new ItemPreviewSettings();
@@ -321,14 +323,19 @@ public class PlayerCustomizationManager : MonoBehaviour
             button.gameObject.SetActive(true);
             button.name = item.itemName;
 
-            bool locked = ItemManager.Instance != null && !ItemManager.Instance.IsOwned(item.itemId);
-            SetButtonVisual(button, item.itemName + (locked ? "  LOCKED" : ""), item.icon, item.itemId);
+            SetButtonVisual(button, item.itemName, item.icon, item.itemId);
             button.onClick.AddListener(() => SelectItem(index));
         }
     }
 
     void SetButtonVisual(Button button, string itemName, Sprite icon, string itemId)
     {
+        var card = button.GetComponent<CustomizationItemCard>();
+        if (card != null)
+        {
+            card.Setup(this, itemName, icon, itemId, currentCategory);
+            return;
+        }
         TMP_Text text = button.GetComponentInChildren<TMP_Text>(true);
 
         if (text != null)
@@ -685,6 +692,11 @@ public class PlayerCustomizationManager : MonoBehaviour
 
     void RefreshUI()
     {
+        var currentData = GetCurrentCategory();
+        if (collectionTitle != null) collectionTitle.text = new[] { "HEAD GEAR", "RACER BODIES", "BACKPACKS", "SKATES" }[(int)currentCategory];
+        if (collectionCount != null) collectionCount.text = (currentData?.items?.Length ?? 0) + " STYLES";
+        if (itemContent != null)
+            foreach (var card in itemContent.GetComponentsInChildren<CustomizationItemCard>()) card.RefreshState();
         CategoryData data = GetCurrentCategory();
 
         if (selectedItem < 0)
@@ -730,6 +742,21 @@ public class PlayerCustomizationManager : MonoBehaviour
     CategoryData GetCurrentCategory()
     {
         return GetCategoryData(currentCategory);
+    }
+
+    public bool IsItemSelected(string itemId)
+    {
+        if (selectedItem < 0) return string.IsNullOrEmpty(itemId);
+        var data = GetCurrentCategory();
+        return data?.items != null && selectedItem < data.items.Length && data.items[selectedItem]?.itemId == itemId;
+    }
+
+    public bool IsItemEquipped(Category category, string itemId)
+    {
+        var data = GetCategoryData(category);
+        int index = GetEquippedIndex(category);
+        if (index < 0) return string.IsNullOrEmpty(itemId);
+        return data?.items != null && index < data.items.Length && data.items[index]?.itemId == itemId;
     }
 
     CategoryData GetCategoryData(Category category)

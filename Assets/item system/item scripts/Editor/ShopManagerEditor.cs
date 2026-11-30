@@ -33,9 +33,12 @@ namespace HitBoss.Items.Editor
             EditorGUILayout.PropertyField(content);
             EditorGUILayout.PropertyField(rowPrefab);
             EditorGUILayout.PropertyField(spinCardPrefab);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("gemPackPrefab"));
             EditorGUILayout.PropertyField(spinManager);
             EditorGUILayout.PropertyField(mainMenu);
             EditorGUILayout.PropertyField(statusText);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("categoryFilterRoot"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("categoryFilterButtons"), true);
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Items For Sale", EditorStyles.boldLabel);
 

@@ -115,8 +115,7 @@ public class MainMenu : MonoBehaviour
         if (index == 0) { itemShop?.OpenSpins(ShopCurrency.Gems); return; }
         if (index == 1) { itemShop?.OpenSpins(ShopCurrency.Coins); return; }
         if (index == 3) { itemShop?.Open(); return; }
-        itemShop?.Hide();
-        if (shopStatus != null) shopStatus.text = "CURRENCY SHOP\nComing later";
+        itemShop?.OpenGemPacks();
     }
 
     void SetupSettings()

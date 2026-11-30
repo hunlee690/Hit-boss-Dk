@@ -18,6 +18,8 @@ namespace HitBoss.Items.Editor
         Color tint = Color.white;
         float metallic, roughness = .7f, alpha = 1f;
         Material material;
+        Texture2D baseTexture;
+        bool overrideTexture;
         string selectedItemName;
         string loadedItemName;
         readonly ItemInspectorPreview preview = new ItemInspectorPreview();
@@ -39,11 +41,16 @@ namespace HitBoss.Items.Editor
             EditorGUILayout.Space();
             selectedItemName = EditorGUILayout.TextField("Item name", selectedItemName);
             material = (Material)EditorGUILayout.ObjectField("Base material (optional)", material, typeof(Material), false);
+            overrideTexture = EditorGUILayout.Toggle("Override Base Texture", overrideTexture);
+            EditorGUI.BeginChangeCheck();
+            baseTexture = (Texture2D)EditorGUILayout.ObjectField("Base Texture", baseTexture, typeof(Texture2D), false);
+            if (EditorGUI.EndChangeCheck()) overrideTexture = true;
+            if (GUILayout.Button("Remove Base Texture")) { baseTexture = null; overrideTexture = true; }
             tint = EditorGUILayout.ColorField("Color", tint);
             metallic = EditorGUILayout.Slider("Metallic", metallic, 0, 1);
             roughness = EditorGUILayout.Slider("Roughness", roughness, 0, 1);
             alpha = EditorGUILayout.Slider("Alpha / opacity", alpha, 0, 1);
-            preview.Draw(GUILayoutUtility.GetRect(80, 220, GUILayout.ExpandWidth(true)), data.items[selected], material, tint, metallic, roughness, alpha);
+            preview.Draw(GUILayoutUtility.GetRect(80, 220, GUILayout.ExpandWidth(true)), data.items[selected], material, tint, metallic, roughness, alpha, overrideTexture, baseTexture);
             EditorGUILayout.LabelField("Drag to rotate · Scroll to zoom", EditorStyles.centeredGreyMiniLabel);
             EditorGUILayout.HelpBox("Roughness 0 = glossy, 1 = matte. Alpha 0 = invisible, 1 = opaque. Color multiplies the source texture. Each material slot gets its own copy.", MessageType.None);
             using (new EditorGUI.DisabledScope(Application.isPlaying || string.IsNullOrWhiteSpace(selectedItemName)))
@@ -77,6 +84,7 @@ namespace HitBoss.Items.Editor
             variantName = data.items[selected].itemName + " Variant";
             preview.Dispose();
             material = null;
+            overrideTexture = false; baseTexture = null;
             tint = Color.white; metallic = 0; roughness = .7f; alpha = 1;
             foreach (var go in data.items[selected].objectsToEnable ?? Array.Empty<GameObject>())
             {
@@ -84,6 +92,7 @@ namespace HitBoss.Items.Editor
                 var renderer = go.GetComponentInChildren<Renderer>(true);
                 if (renderer == null || renderer.sharedMaterial == null) continue;
                 var m = renderer.sharedMaterial;
+                baseTexture = (m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap") : m.HasProperty("_MainTex") ? m.GetTexture("_MainTex") : null) as Texture2D;
                 tint = m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : m.HasProperty("_Color") ? m.color : Color.white;
                 alpha = tint.a;
                 metallic = m.HasProperty("_Metallic") ? m.GetFloat("_Metallic") : 0;
@@ -150,6 +159,11 @@ namespace HitBoss.Items.Editor
                         if (!copies.TryGetValue(source, out var copy))
                         {
                             copy = new Material(source);
+                            if (overrideTexture)
+                            {
+                                if (copy.HasProperty("_BaseMap")) copy.SetTexture("_BaseMap", baseTexture);
+                                if (copy.HasProperty("_MainTex")) copy.SetTexture("_MainTex", baseTexture);
+                            }
                             var color = tint; color.a = alpha;
                             if (copy.HasProperty("_BaseColor")) copy.SetColor("_BaseColor", color);
                             if (copy.HasProperty("_Color")) copy.SetColor("_Color", color);
