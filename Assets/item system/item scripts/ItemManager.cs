@@ -72,7 +72,12 @@ namespace HitBoss.Items
             finally { syncing = false; }
         }
 
-        public bool IsOwned(string itemId) => OnlineManager.Instance?.Profiles?.OwnsItem(itemId) == true;
+        public bool IsOwned(string itemId)
+        {
+            var backend = HitBoss.Purchases.HitBossPurchaseBackend.Instance;
+            var protectedItems = backend != null && backend.UsesProtectedEconomy ? backend.CurrentWallet?.ownedShopItems : null;
+            return OnlineManager.Instance?.Profiles?.OwnsItem(itemId) == true || protectedItems?.Contains(itemId) == true;
+        }
 
         public string EquippedId(PlayerCustomizationManager.Category category)
         {

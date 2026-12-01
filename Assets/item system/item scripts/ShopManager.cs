@@ -36,6 +36,7 @@ namespace HitBoss.Items
         bool open;
         bool showingSpins;
         bool showingGemPacks;
+        bool protectedPurchasePending;
         ShopCurrency spinCurrency;
         int selectedCategory = -1;
         void LateUpdate()
@@ -354,10 +355,28 @@ namespace HitBoss.Items
                 mainMenu.OpenSpin(spinIndex);
         }
 
-        public void Buy(ShopOffer offer)
+        public async void Buy(ShopOffer offer)
         {
             if (offer == null || !offer.available || !offers.Contains(offer) || ItemManager.Instance == null)
                 return;
+
+            var backend = HitBoss.Purchases.HitBossPurchaseBackend.Instance;
+            if (backend != null && backend.UsesProtectedEconomy)
+            {
+                if (protectedPurchasePending) return;
+                protectedPurchasePending = true;
+                try
+                {
+                    await backend.BuyProtectedShopItemAsync(offer.itemId);
+                    if (this != null) { Refresh(); SetStatus("Item unlocked."); }
+                }
+                catch (Exception)
+                {
+                    if (this != null) SetStatus("Could not buy this item. Check your balance and try again.");
+                }
+                finally { protectedPurchasePending = false; }
+                return;
+            }
 
             bool bought = ItemManager.Instance.TryPurchase(
                 offer.itemId,

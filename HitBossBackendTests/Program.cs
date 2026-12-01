@@ -56,4 +56,27 @@ Check("reject overflow without ledger write", () => { var w = Wallet(); w.gems =
 Check("reject negative wallet", () => { var w = Wallet(); w.gems = -1; Reject(() => PurchaseRules.ValidateWallet(w, "player-A")); });
 Check("block full ledger without pruning", () => { var w = Wallet(); for (int i = 0; i < 1000; i++) w.purchaseCredits[PurchaseRules.Hash(i.ToString())] = GemProducts.Small; Reject(() => PurchaseRules.Apply(w, "player-A", Validate(Payload()))); Assert(w.gems == 100); });
 Check("safe CAS retry model", () => { var verified = Validate(Payload()); var firstRead = Wallet(); var competingRead = Wallet(); PurchaseRules.Apply(firstRead, "player-A", verified); PurchaseRules.Apply(competingRead, "player-A", verified); var committed = firstRead; Assert(PurchaseRules.Apply(committed, "player-A", verified) == 0); Assert(committed.gems == 300); });
+Check("shop charges server price once", () =>
+{
+    var wallet = Wallet();
+    wallet.coins = 3200;
+    Assert(PurchaseRules.BuyShopItem(wallet, "player-A", "head.glasses") == 2000);
+    Assert(PurchaseRules.BuyShopItem(wallet, "player-A", "head.glasses") == 0);
+    Assert(wallet.coins == 1200 && wallet.ownedShopItems.SetEquals(new[] { "head.glasses" }));
+});
+Check("shop rejects unavailable and unaffordable offers", () =>
+{
+    var wallet = Wallet();
+    Reject(() => PurchaseRules.BuyShopItem(wallet, "player-A", "head.gold-shades"));
+    Reject(() => PurchaseRules.BuyShopItem(wallet, "player-A", "head.glasses"));
+    Assert(wallet.coins == 300 && wallet.ownedShopItems.Count == 0);
+});
+Check("spin cost and reward commit once", () =>
+{
+    var wallet = Wallet();
+    Assert(ProtectedSpins.Apply(wallet, 0, "spin-1", 0.999) == 1);
+    Assert(wallet.gems == 98 && wallet.spins["spin-1"].RewardIndex == 7);
+    Assert(ProtectedSpins.Apply(wallet, 0, "spin-1", 0) == 0 && wallet.gems == 98);
+    Reject(() => ProtectedSpins.Apply(wallet, 1, "spin-1", 0));
+});
 Console.WriteLine($"{passed} purchase-rule checks passed. No real network, wallet writes or payments performed.");

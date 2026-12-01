@@ -12,6 +12,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a17b07049887e4804980e9016e49ad41, type: 3}
   m_Name: PlayGamesSettings
   m_EditorClassIdentifier: Google.Play.Games::GooglePlayGames.PlayGamesSettings
-  mAppId: 
-  mWebClientId: 
+  mAppId: 994106412728
+  mWebClientId: 994106412728-i1jbh9mlud85u0aqnve8c77n13atsl1a.apps.googleusercontent.com
   mNearbyServiceId: 

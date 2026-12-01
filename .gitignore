@@ -110,3 +110,6 @@ InitTestScene*.unity*
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# Private Android signing keys (never commit)
+/Signing/

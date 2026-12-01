@@ -70,7 +70,7 @@ namespace HitBoss.Purchases
         public string Price(string id)
         {
             if (products.TryGetValue(id, out var p) && Valid(p)) return p.metadata.localizedPriceString;
-            return connecting ? "LOADING..." : "COMING SOON";
+            return connecting ? "LOADING..." : "UNAVAILABLE";
         }
 
         public bool CanBuy(string id) => !busy && pending.Count == 0 && connected && AccountReady && BackendReady && products.TryGetValue(id, out var p) && Valid(p);
@@ -154,8 +154,16 @@ namespace HitBoss.Purchases
             catch { SetStatus("Verification will retry. Your order stays pending."); }
             finally { processing.Remove(token); nextRetry = Time.unscaledTime + 30; Changed?.Invoke(); }
         }
+        bool wasCheckoutReady;
+
         void Update()
         {
+            bool checkoutReady = AccountReady && BackendReady;
+            if (checkoutReady != wasCheckoutReady)
+            {
+                wasCheckoutReady = checkoutReady;
+                Changed?.Invoke();
+            }
             if (!BackendReady || !AccountReady || Time.unscaledTime < nextRetry || pending.Count == 0) return;
             nextRetry = Time.unscaledTime + 30;
             foreach (var pair in pending.ToArray()) _ = VerifyAsync(pair.Key, pair.Value);

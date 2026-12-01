@@ -5,6 +5,7 @@ using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using HitBoss.Purchases;
 
 namespace HitBoss.Items
 {
@@ -57,8 +58,16 @@ namespace HitBoss.Items
         public int SelectedSpin => selectedSpin;
 
         void Awake() { if (spinButton != null) spinButton.onClick.AddListener(Spin); }
-        void OnEnable() { if (ItemManager.Instance != null) ItemManager.Instance.Changed += Refresh; }
-        void OnDisable() { if (ItemManager.Instance != null) ItemManager.Instance.Changed -= Refresh; }
+        void OnEnable()
+        {
+            if (ItemManager.Instance != null) ItemManager.Instance.Changed += Refresh;
+            if (HitBossPurchaseBackend.Instance != null) HitBossPurchaseBackend.Instance.WalletChanged += Refresh;
+        }
+        void OnDisable()
+        {
+            if (ItemManager.Instance != null) ItemManager.Instance.Changed -= Refresh;
+            if (HitBossPurchaseBackend.Instance != null) HitBossPurchaseBackend.Instance.WalletChanged -= Refresh;
+        }
 
         public int FirstAvailable(ShopCurrency currency)
         {
@@ -116,12 +125,46 @@ namespace HitBoss.Items
             if (!spinning && rewards.Count == 0) SetResult("No rewards are available in this spin.");
         }
 
-        public void Spin()
+        public async void Spin()
         {
             if (spinning || selectedSpin < 0 || selectedSpin >= spins.Count) return;
             SpinDefinition definition = spins[selectedSpin];
             List<SpinReward> rewards = EligibleRewards(definition);
             if (rewards.Count == 0) { SetResult("No rewards are available in this spin."); Refresh(); return; }
+            var backend = HitBossPurchaseBackend.Instance;
+            if (backend != null && backend.UsesProtectedEconomy)
+            {
+                int index = selectedSpin;
+                string player = backend.CurrentWallet?.playerId;
+                if (string.IsNullOrEmpty(player)) return;
+                string pendingKey = "HitBoss.PendingSpin." + player + "." + index;
+                string operation = PlayerPrefs.GetString(pendingKey, "");
+                if (operation.Length == 0)
+                {
+                    if (!CanAfford(definition)) return;
+                    operation = Guid.NewGuid().ToString("N");
+                    PlayerPrefs.SetString(pendingKey, operation);
+                    PlayerPrefs.Save();
+                }
+                spinning = true;
+                if (spinButton != null) spinButton.interactable = false;
+                try
+                {
+                    var result = await backend.PlayProtectedSpinAsync(index, operation);
+                    if (result.rewardIndex < 0 || result.rewardIndex >= rewards.Count || rewards.Count != definition.rewards.Count)
+                        throw new InvalidOperationException("SPIN_CATALOG_MISMATCH");
+                    PlayerPrefs.DeleteKey(pendingKey);
+                    PlayerPrefs.Save();
+                    if (this != null && isActiveAndEnabled) StartCoroutine(AnimateSpin(definition, rewards, result.rewardIndex, result));
+                    else spinning = false;
+                }
+                catch (Exception)
+                {
+                    spinning = false;
+                    if (this != null) { Refresh(); SetResult("Could not finish the spin. Retry to check the result."); }
+                }
+                return;
+            }
             if (!CanAfford(definition))
             {
                 SetResult("Not enough " + (definition.currency == ShopCurrency.Coins ? "coins." : "gems."));
@@ -131,7 +174,8 @@ namespace HitBoss.Items
             StartCoroutine(AnimateSpin(definition, rewards, PickWeightedIndex(rewards)));
         }
 
-        IEnumerator AnimateSpin(SpinDefinition definition, List<SpinReward> rewards, int winnerIndex)
+        IEnumerator AnimateSpin(SpinDefinition definition, List<SpinReward> rewards, int winnerIndex,
+            HitBossPurchaseBackend.ProtectedWalletBalance protectedResult = null)
         {
             spinning = true;
             if (spinButton != null) spinButton.interactable = false;
@@ -154,6 +198,14 @@ namespace HitBoss.Items
 
             SpinReward winner = rewards[winnerIndex];
             string rewardName = RewardName(winner);
+            if (protectedResult != null)
+            {
+                spinning = false;
+                Refresh();
+                if (wheel != null) wheel.localRotation = Quaternion.Euler(0, 0, landingAngle);
+                SetResult(protectedResult.duplicate ? "DUPLICATE " + rewardName + ": +" + protectedResult.rewardCoins.ToString("N0") + " COINS" : "YOU WON: " + rewardName);
+                yield break;
+            }
             bool duplicate = winner.rewardType == SpinRewardType.Item && ItemManager.Instance != null && ItemManager.Instance.IsOwned(winner.itemId);
             string itemId = winner.rewardType == SpinRewardType.Item && !duplicate ? winner.itemId : "";
             int coins = winner.rewardType == SpinRewardType.Coins ? Mathf.Max(1, winner.amount) : duplicate ? Mathf.Max(1, winner.duplicateCoins) : 0;
@@ -180,6 +232,13 @@ namespace HitBoss.Items
 
         bool CanAfford(SpinDefinition definition)
         {
+            var backend = HitBossPurchaseBackend.Instance;
+            if (backend != null && backend.UsesProtectedEconomy)
+            {
+                var wallet = backend.CurrentWallet;
+                return wallet != null && (PlayerPrefs.HasKey("HitBoss.PendingSpin." + wallet.playerId + "." + selectedSpin) ||
+                    (definition.currency == ShopCurrency.Coins ? wallet.coins : wallet.gems) >= definition.cost);
+            }
             var profile = HitBoss.Social.OnlineManager.Instance?.Profiles?.Current;
             if (profile == null) return false;
             return definition.currency == ShopCurrency.Coins ? profile.coins >= definition.cost : profile.gems >= definition.cost;

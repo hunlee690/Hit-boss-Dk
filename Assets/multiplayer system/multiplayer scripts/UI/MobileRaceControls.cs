@@ -19,7 +19,7 @@ namespace HitBoss.Multiplayer.Skate
         public static Vector2 TakeLook(){var value=look;look=Vector2.zero;return value;}
         SkateCombat local;
         Rect safeArea;
-        void Awake(){Instance=this;ResetInput();}
+        void OnEnable(){Instance=this;ResetInput();}
         void Update()
         {
             local=SkateCombat.Players.FirstOrDefault(p=>p!=null&&p.IsSpawned&&p.IsOwner&&!p.Player.IsBot.Value);
@@ -52,7 +52,14 @@ namespace HitBoss.Multiplayer.Skate
         }
         public void Look(Vector2 delta){look+=delta*(1920f/Mathf.Max(1,Screen.width));}
         public static void ResetInput(){Left=Right=Brake=Boost=jump=false;look=Vector2.zero;}
-        void OnApplicationFocus(bool focus){if(!focus)ResetInput();}
+        void OnApplicationFocus(bool focus){if(!focus)ClearTouches();}
+        void OnApplicationPause(bool paused){if(paused)ClearTouches();}
+        void ClearTouches()
+        {
+            foreach (var button in GetComponentsInChildren<MobileRaceButton>(true))
+                button.ReleasePointer();
+            ResetInput();
+        }
         void OnDisable(){ResetInput();if(Instance==this)Instance=null;}
     }
 }

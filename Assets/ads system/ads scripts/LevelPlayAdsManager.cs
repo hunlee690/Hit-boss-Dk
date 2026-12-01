@@ -37,7 +37,7 @@ namespace HitBoss.Ads
         void Start()
         {
             if (string.IsNullOrWhiteSpace(androidAppKey)) return;
-            LevelPlay.SetConsent(consentGranted);
+            LevelPlayPrivacySettings.SetGDPRConsent(consentGranted);
             LevelPlay.OnInitSuccess += OnInitialized;
             LevelPlay.OnInitFailed += OnInitializationFailed;
             string playerId = AuthenticationManager.Instance?.PlayerId;
@@ -104,7 +104,7 @@ namespace HitBoss.Ads
         public void SetConsent(bool granted)
         {
             consentGranted = granted;
-            LevelPlay.SetConsent(granted);
+            LevelPlayPrivacySettings.SetGDPRConsent(granted);
         }
 
         void OnLoaded(LevelPlayAdInfo info) => Status = "Rewarded ad ready.";

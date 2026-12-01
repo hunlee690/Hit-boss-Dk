@@ -2,7 +2,7 @@
 
 Server-only .NET 9 Cloud Code module. Never copy this directory, its dependencies or service credentials into Unity Assets.
 
-Target Unity project: `d1e43084-437d-4311-a82d-7ab10ff2ed1e` (existing Unity account). Target Google Cloud project: `hit-boss-dk` (Falling Up). Play package: `com.fallingupstudios.hitbossdk`.
+Target Unity project: `be94cacf-e340-4876-a27b-010fde25a520` (linked in Unity Project Settings). Target Google Cloud project: `hit-boss-dk` (Falling Up). Play package: `com.fallingupstudios.hitbossdk`.
 
 Build: `dotnet build HitBossBackendCCM/HitBossBackend.csproj`
 

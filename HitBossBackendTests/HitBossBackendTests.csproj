@@ -6,6 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../HitBossBackendCCM/ProtectedSpins.cs" Link="ProtectedSpins.cs" />
+    <EmbeddedResource Include="../HitBossBackendCCM/SpinCatalog.json" LogicalName="SpinCatalog.json" />
     <Compile Include="../HitBossBackendCCM/PurchaseRules.cs" Link="PurchaseRules.cs" />
     <Compile Include="../Assets/item system/item scripts/GemProducts.cs" Link="GemProducts.cs" />
   </ItemGroup>

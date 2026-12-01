@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="SpinCatalog.json" LogicalName="SpinCatalog.json" />
     <Compile Include="../Assets/item system/item scripts/GemProducts.cs" Link="Shared/GemProducts.cs" />
     <PackageReference Include="Com.Unity.Services.CloudCode.Apis" Version="0.0.21" />
     <PackageReference Include="Com.Unity.Services.CloudCode.Core" Version="0.0.1" />
