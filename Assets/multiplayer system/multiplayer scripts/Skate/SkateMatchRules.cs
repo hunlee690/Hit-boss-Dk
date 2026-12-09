@@ -14,7 +14,7 @@ namespace HitBoss.Multiplayer.Skate
 
         [UnityEngine.Serialization.FormerlySerializedAs("bombPickup")]
         public SkateNetworkItem itemBox;
-        public SkateNetworkItem bomb, mine;
+        public SkateNetworkItem bomb, mine, spikes;
         [Header("Race visuals (also preserve shaders in builds)")]
         public Material markerMaterial, effectsMaterial, trailMaterial;
         public RaceUITheme uiTheme;
@@ -735,15 +735,17 @@ namespace HitBoss.Multiplayer.Skate
             ground = default;
             return false;
         }
-        public bool SpawnProjectile(SkateCombat owner, bool isBomb, float charge, Vector3 aim)
+        public bool SpawnWeapon(SkateCombat owner, SkateWeapon weapon, float charge, Vector3 aim)
         {
-            var prefab = isBomb ? bomb : mine;
+            bool isBomb = weapon == SkateWeapon.Bomb;
+            var prefab = isBomb ? bomb : weapon == SkateWeapon.Mine ? mine : weapon == SkateWeapon.Spikes ? spikes : null;
             if (!NetworkManager.Singleton.IsServer || !Running || prefab == null) return false;
             var inventory = owner.Player.movement.GetComponent<SkatePlayerSettings>();
             if (inventory == null) return false;
             var forward = Vector3.ProjectOnPlane(owner.Player.movement.transform.forward, Vector3.up).normalized;
             Vector3 velocity = Vector3.zero;
-            var position = owner.Position - forward * inventory.minePlaceDistance;
+            var position = owner.Position - forward * (weapon == SkateWeapon.Spikes ? 2.5f : inventory.minePlaceDistance);
+            var rotation = Quaternion.LookRotation(forward);
             if (isBomb)
                 SkateGrenadeLaunch.Calculate(owner, inventory, charge, aim, out position, out velocity);
             else
@@ -753,8 +755,8 @@ namespace HitBoss.Multiplayer.Skate
                 {
                     Vector3 candidate = position - forward * (step * 3.8f);
                     if (!RecoveryGround(candidate, out var ground) || ground.normal.y < .6f) continue;
-                    candidate = ground.point + Vector3.up * .1f;
-                    if (SkateNetworkItem.ActiveItems.Any(p => p != null && p.kind == SkateItemKind.Mine && (p.transform.position - candidate).sqrMagnitude < 3.8f * 3.8f)) continue;
+                    candidate = ground.point + ground.normal * .05f;
+                    if (SkateNetworkItem.ActiveItems.Any(p => p != null && (p.kind == SkateItemKind.Mine || p.kind == SkateItemKind.Spikes) && (p.transform.position - candidate).sqrMagnitude < 3.8f * 3.8f)) continue;
                     int count = Physics.OverlapSphereNonAlloc(candidate + Vector3.up * .3f, .2f, recoveryBlockers,
                         Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
                     if (count >= recoveryBlockers.Length) continue;
@@ -763,11 +765,13 @@ namespace HitBoss.Multiplayer.Skate
                         if (recoveryBlockers[c].GetComponentInParent<NetworkPlayer>() == null && recoveryBlockers[c].GetComponentInParent<SkateNetworkItem>() == null)
                             { blocked = true; break; }
                     if (blocked) continue;
-                    position = candidate; placed = true; break;
+                    position = candidate;
+                    rotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(forward, ground.normal), ground.normal);
+                    placed = true; break;
                 }
                 if (!placed) return false;
             }
-            var item = Instantiate(prefab, position, Quaternion.LookRotation(forward));
+            var item = Instantiate(prefab, position, rotation);
             item.SetAttacker(owner); item.NetworkObject.Spawn(true);
             if (isBomb && item.TryGetComponent<Rigidbody>(out var projectile))
                 projectile.linearVelocity = velocity;
@@ -803,7 +807,7 @@ namespace HitBoss.Multiplayer.Skate
             if (hud.healthText != null) hud.healthText.text = (uiTheme != null ? "" : "HEALTH: " + local.Health.Value + "/" + local.MaxHealth) + (local.IsProtected ? " · PROTECTED" : "");
             if (hud.throwableText != null)
             {
-                string item = local.ItemCount.Value == 0 ? "ITEM: EMPTY" : (local.Item.Value == 1 ? "BOMB x" : "MINE x") + local.ItemCount.Value;
+                string item = local.ItemCount.Value == 0 ? "ITEM: EMPTY" : SkateCombat.ItemName(local.Item.Value) + " x" + local.ItemCount.Value;
                 if (local.IsChargingThrow) item += "\nTHROW " + Mathf.RoundToInt(local.ThrowCharge * 100) + "%";
                 if (local.BoostSpeed > 0) item += "\nSPEED BOOST";
                 else if (local.Drafting.Value) item += "\nSLIPSTREAM";

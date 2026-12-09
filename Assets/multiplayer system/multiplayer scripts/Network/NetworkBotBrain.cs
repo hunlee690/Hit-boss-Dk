@@ -53,7 +53,7 @@ namespace HitBoss.Multiplayer
                 .Where(other => other != null && other != combat && other.Active &&
                     other.CanAct && !other.IsProtected && other.Health.Value > 0 &&
                     (other.Position-body.position).sqrMagnitude < 144f &&
-                    (combat.Item.Value == 2 || Vector3.Dot(transform.forward,(other.Position-body.position).normalized) > .2f))
+                    (combat.Item.Value == 2 || combat.Item.Value == (int)SkateWeapon.Spikes || Vector3.Dot(transform.forward,(other.Position-body.position).normalized) > .2f))
                 .OrderBy(other => other.Player.IsBot.Value ? 1 : 0)
                 .ThenBy(other => (other.Position - body.position).sqrMagnitude)
                 .ToArray();
@@ -221,7 +221,7 @@ namespace HitBoss.Multiplayer
             float risk=0; Vector3 segment=end-start; segment.y=0;
             foreach(var item in SkateNetworkItem.ActiveItems)
             {
-                if(item==null || !item.ArmedMine)continue;
+                if(item==null || !item.ArmedTrap)continue;
                 Vector3 offset=item.transform.position-start; offset.y=0;
                 float t=Mathf.Clamp01(Vector3.Dot(offset,segment)/Mathf.Max(.01f,segment.sqrMagnitude));
                 float distance=(offset-segment*t).magnitude;

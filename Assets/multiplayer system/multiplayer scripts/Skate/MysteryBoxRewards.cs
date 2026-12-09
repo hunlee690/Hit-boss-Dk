@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace HitBoss.Multiplayer.Skate
 {
-    public enum MysteryBoxReward { Bomb, Mine, Boost }
+    public enum MysteryBoxReward { Bomb, Mine, Boost, Spikes }
 
     [CreateAssetMenu(menuName = "Hit Boss/Mystery Box Rewards")]
     public sealed class MysteryBoxRewards : ScriptableObject
@@ -12,18 +12,21 @@ namespace HitBoss.Multiplayer.Skate
         [Range(0f, 100f)] public float bombPercent = 45f;
         [Range(0f, 100f)] public float minePercent = 30f;
         [Range(0f, 100f)] public float boostPercent = 25f;
+        [Range(0f, 100f)] public float spikesPercent = 15f;
 
         public MysteryBoxReward Roll()
         {
             float bomb = Mathf.Max(0f, bombPercent);
             float mine = Mathf.Max(0f, minePercent);
             float boost = Mathf.Max(0f, boostPercent);
-            float total = bomb + mine + boost;
+            float spikes = Mathf.Max(0f, spikesPercent);
+            float total = bomb + mine + boost + spikes;
             if (total <= 0f) return MysteryBoxReward.Bomb;
             float value = Random.Range(0f, total);
             if (value < bomb) return MysteryBoxReward.Bomb;
             if (value < bomb + mine) return MysteryBoxReward.Mine;
-            return boost > 0f ? MysteryBoxReward.Boost : mine > 0f ? MysteryBoxReward.Mine : MysteryBoxReward.Bomb;
+            if (value < bomb + mine + boost) return MysteryBoxReward.Boost;
+            return MysteryBoxReward.Spikes;
         }
 
         void OnValidate()
@@ -31,7 +34,8 @@ namespace HitBoss.Multiplayer.Skate
             bombPercent = Mathf.Clamp(bombPercent, 0f, 100f);
             minePercent = Mathf.Clamp(minePercent, 0f, 100f);
             boostPercent = Mathf.Clamp(boostPercent, 0f, 100f);
-            if (bombPercent + minePercent + boostPercent <= 0f) bombPercent = 100f;
+            spikesPercent = Mathf.Clamp(spikesPercent, 0f, 100f);
+            if (bombPercent + minePercent + boostPercent + spikesPercent <= 0f) bombPercent = 100f;
         }
     }
 }

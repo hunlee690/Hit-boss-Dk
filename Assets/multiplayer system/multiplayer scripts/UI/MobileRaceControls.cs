@@ -7,8 +7,8 @@ namespace HitBoss.Multiplayer.Skate
     {
         public GameObject controlsRoot, actionsRoot;
         public UnityEngine.UI.Image itemImage;
-        public TMPro.TMP_Text itemCount;
-        public Sprite bomb, mine, empty;
+        public TMPro.TMP_Text itemCount, itemName;
+        public Sprite bomb, mine, spikes, empty;
         public bool previewInEditor=true;
         public static MobileRaceControls Instance {get;private set;}
         public static bool Left,Right,Brake,Boost;
@@ -28,7 +28,13 @@ namespace HitBoss.Multiplayer.Skate
             bool enabled=visible&&local.CanAct&&!local.Player.IsPaused;
             actionsRoot.SetActive(enabled);
             if(!enabled)ResetInput();
-            if(itemImage!=null&&local!=null)itemImage.sprite=local.ItemCount.Value==0?empty:local.Item.Value==1?bomb:mine;
+            if(local!=null)
+            {
+                bool hasItem=local.ItemCount.Value>0;
+                Sprite icon=local.Item.Value==(int)SkateWeapon.Bomb?bomb:local.Item.Value==(int)SkateWeapon.Mine?mine:local.Item.Value==(int)SkateWeapon.Spikes?spikes:null;
+                if(itemImage!=null)itemImage.sprite=hasItem&&icon!=null?icon:empty;
+                if(itemName!=null){itemName.text=hasItem&&icon==null?SkateCombat.ItemName(local.Item.Value):"";itemName.gameObject.SetActive(hasItem&&icon==null);}
+            }
             if(itemCount!=null&&local!=null)itemCount.text=local.ItemCount.Value>1?local.ItemCount.Value.ToString():"";
         }
         public void Press(MobileRaceButton.Action action,bool held)
