@@ -4,6 +4,7 @@ using System.Text;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using HitBoss.Ads;
 
 namespace HitBoss.Multiplayer.Skate
 {
@@ -20,7 +21,7 @@ namespace HitBoss.Multiplayer.Skate
         public RaceUITheme uiTheme;
         public AudioClip pickupSound;
         public float respawnDelay = .75f;
-        [Min(1f)] public float baseSkateSpeed = 23f;
+        [Min(1f)] public float baseSkateSpeed = 19f;
         [Min(60f)] public float raceTimeoutSeconds = 240f;
         [Range(0f, 2.5f)] public float maximumPackAssist = 1.2f;
         [Range(1f, 1.2f)] public float maximumBotCatchupPace = 1.08f;
@@ -388,6 +389,7 @@ namespace HitBoss.Multiplayer.Skate
         }
         void Update()
         {
+            UpdateRaceAmbience();
             if (NetworkManager.Singleton == null) return;
             if (NetworkManager.Singleton.IsServer && Running)
             {
@@ -403,11 +405,23 @@ namespace HitBoss.Multiplayer.Skate
                 var manager = RoomManager.Instance;
                 if (manager != null && manager.Busy) return;
                 returningToMenu = true;
+                LevelPlayAdsManager.Instance?.ShowMatchEndInterstitial();
                 if (pauseMenu != null) pauseMenu.QuitMatch();
                 else if (manager != null) _ = manager.LeaveAsync();
                 else if (MatchConnection.Instance != null) _ = MatchConnection.Instance.ReturnToMenuAsync();
             }
         }
+        void UpdateRaceAmbience()
+        {
+            var ambience = raceArena?.raceAmbience;
+            if (ambience == null) return;
+
+            var local = SkateCombat.Players.FirstOrDefault(p => p != null && p.IsSpawned && p.IsOwner && !p.Player.IsBot.Value);
+            bool playingRace = local != null && local.Started && !local.Finished.Value && !local.HasFinishedRace;
+            if (playingRace && !ambience.isPlaying) ambience.Play();
+            else if (!playingRace && ambience.isPlaying) ambience.Stop();
+        }
+
         void FixedUpdate()
         {
             var net = NetworkManager.Singleton;
@@ -498,6 +512,7 @@ namespace HitBoss.Multiplayer.Skate
         }
         void OnDestroy()
         {
+            if (raceArena != null && raceArena.raceAmbience != null) raceArena.raceAmbience.Stop();
             foreach (var pad in boostPads) pad.Dispose();
 
         }

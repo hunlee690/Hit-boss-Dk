@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
@@ -29,8 +30,13 @@ public class MainMenu : MonoBehaviour
     public RoomMenuController roomMenuController;
     public Transform playerModel;
     public float rotateSpeed = .25f;
+    [SerializeField] AudioClip buttonClickSound;
 
     bool spinOpenedFromShop;
+    readonly HashSet<Button> soundButtons = new HashSet<Button>();
+    readonly List<Button> buttonBuffer = new List<Button>();
+    AudioSource buttonAudio;
+    float nextButtonScan;
 
     void Awake()
     {
@@ -55,7 +61,7 @@ public class MainMenu : MonoBehaviour
         if (customizeButton != null) customizeButton.onClick.AddListener(OpenCustomization);
         if (customizeBackButton != null) customizeBackButton.onClick.AddListener(OpenMainMenu);
         if (playButton != null) playButton.onClick.AddListener(StartOnlineMatch);
-        Bind(shopButton, OpenShop); Bind(coinShopButton, OpenShop); Bind(gemShopButton, OpenShop);
+        Bind(shopButton, OpenShop); Bind(coinShopButton, OpenShop); Bind(gemShopButton, OpenGemShop);
         Bind(gamePassButton, OpenGamePass); Bind(dailySpinButton, () => OpenSpin("DAILY SPIN"));
         Bind(gemSpinButton, () => OpenSpin("FREE GEM SPIN")); Bind(settingsButton, OpenSettings);
         Bind(shopBackButton, OpenMainMenu); Bind(gamePassBackButton, OpenMainMenu);
@@ -78,9 +84,43 @@ public class MainMenu : MonoBehaviour
         OpenMainMenu();
     }
 
+    void LateUpdate()
+    {
+        if (buttonClickSound == null || Time.unscaledTime < nextButtonScan) return;
+        nextButtonScan = Time.unscaledTime + .25f;
+        soundButtons.RemoveWhere(button => button == null);
+        foreach (var root in gameObject.scene.GetRootGameObjects())
+        {
+            root.GetComponentsInChildren(true, buttonBuffer);
+            foreach (var button in buttonBuffer)
+            {
+                if (!soundButtons.Add(button)) continue;
+                button.onClick.AddListener(PlayButtonSound);
+            }
+        }
+    }
+
+    void PlayButtonSound()
+    {
+        if (buttonAudio == null)
+        {
+            buttonAudio = gameObject.AddComponent<AudioSource>();
+            buttonAudio.playOnAwake = false;
+            buttonAudio.spatialBlend = 0f;
+        }
+        buttonAudio.PlayOneShot(buttonClickSound, PlayerPrefs.GetFloat("settings.effects", 1f));
+    }
+
+    void OnDestroy()
+    {
+        foreach (var button in soundButtons)
+            if (button != null) button.onClick.RemoveListener(PlayButtonSound);
+    }
+
     public void OpenMainMenu() => SetMenu(mainMenu);
     public void OpenCustomization() { SetMenu(customizeMenu); if (customizationManager != null) customizationManager.ShowHeadAccessories(); }
     public void OpenShop() { SetMenu(shopMenu); SelectShopSection(3); }
+    void OpenGemShop() { SetMenu(shopMenu); itemShop?.OpenGemPacks(); }
     public void OpenGamePass() => SetMenu(gamePassMenu);
     public void OpenSpin(string title) { spinOpenedFromShop = false; SetMenu(spinMenu); if (spinTitle != null) spinTitle.text = title; spinManager?.Open(title); }
     public void OpenSpin(int spinIndex) { spinOpenedFromShop = true; SetMenu(spinMenu); spinManager?.OpenSpin(spinIndex); }

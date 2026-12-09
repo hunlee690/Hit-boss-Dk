@@ -13,6 +13,12 @@ namespace HitBoss.Multiplayer.Skate
         public void OnPointerDown(PointerEventData e){if(pointer!=int.MinValue)return;pointer=e.pointerId;controls.Press(action,true);}
         public void OnPointerUp(PointerEventData e){if(pointer!=e.pointerId)return;pointer=int.MinValue;controls.Press(action,false);}
         public void OnDrag(PointerEventData e){if(pointer==e.pointerId&&(action==Action.Look||action==Action.Item))controls.Look(e.delta);}
-        void OnDisable(){if(pointer!=int.MinValue){pointer=int.MinValue;if(controls!=null)controls.Press(action,false);}}
+        internal void ReleasePointer()
+        {
+            if (pointer == int.MinValue) return;
+            pointer = int.MinValue;
+            if (controls != null) controls.Press(action, false);
+        }
+        void OnDisable()=>ReleasePointer();
     }
 }

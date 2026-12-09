@@ -521,11 +521,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2c2616fa5a7fb4e43b0ea123ed2ac4de, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerController
-  moveSpeed: 5
+  moveSpeed: 4
   moveSmoothTime: 0.3
   rotationSmoothTime: 0.2
-  skateForwardSpeed: 15
-  skateReverseSpeed: 7.5
+  skateForwardSpeed: 13
+  skateReverseSpeed: 6
   skateAcceleration: 16
   skateBrakeSpeed: 6
   skateTurnSpeed: 100

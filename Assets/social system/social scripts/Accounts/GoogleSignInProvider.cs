@@ -53,7 +53,26 @@ namespace HitBoss.Authentication
         [UnityEngine.Scripting.Preserve]
         public void HandleSignInError(string error)
         {
-            pending?.TrySetException(new OperationCanceledException("Google Sign-In was cancelled."));
+            if ((error ?? "").IndexOf("TYPE_USER_CANCELED", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                pending?.TrySetException(new OperationCanceledException("Google could not finish account verification."));
+                return;
+            }
+            var status = System.Text.RegularExpressions.Regex.Match(error ?? "", @"^\s*(\d{1,5})\s*:");
+            string code = status.Success ? status.Groups[1].Value : "";
+            switch (code)
+            {
+                case "12501":
+                    pending?.TrySetException(new OperationCanceledException("Google Sign-In was cancelled."));
+                    break;
+                case "10":
+                    pending?.TrySetException(new InvalidOperationException("Google Sign-In configuration error (10)."));
+                    break;
+                default:
+                    pending?.TrySetException(new InvalidOperationException(
+                        code.Length == 0 ? "Google Sign-In failed." : $"Google Sign-In failed ({code})."));
+                    break;
+            }
         }
     }
 }

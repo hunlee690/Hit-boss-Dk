@@ -28873,8 +28873,8 @@ AudioSource:
   serializedVersion: 4
   OutputAudioMixerGroup: {fileID: 0}
   m_audioClip: {fileID: 0}
-  m_Resource: {fileID: 8300000, guid: cf62a57e293efb943b9475434a18e8a7, type: 3}
-  m_PlayOnAwake: 1
+  m_Resource: {fileID: 8300000, guid: bd59c3cd3ae233041a6717bf1a1781a0, type: 3}
+  m_PlayOnAwake: 0
   m_Volume: 0.11
   m_Pitch: 1
   Loop: 1
@@ -48941,7 +48941,7 @@ MonoBehaviour:
   m_ReferencePixelsPerUnit: 100
   m_ScaleFactor: 1
   m_ReferenceResolution: {x: 1920, y: 1080}
-  m_ScreenMatchMode: 0
+  m_ScreenMatchMode: 1
   m_MatchWidthOrHeight: 0.5
   m_PhysicalUnit: 3
   m_FallbackScreenDPI: 96
@@ -62429,6 +62429,7 @@ MonoBehaviour:
   - {fileID: 1919029247}
   raceTrackHalfWidth: 16
   lapsToFinish: 3
+  raceAmbience: {fileID: 1006131988}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

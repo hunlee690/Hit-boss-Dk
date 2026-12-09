@@ -26,6 +26,7 @@ public sealed class MapArenaSetup : MonoBehaviour
     public Transform[] raceRoute;
     [Min(2)] public float raceTrackHalfWidth = 16;
     [Min(1)] public int lapsToFinish = 3;
+    public AudioSource raceAmbience;
 
     public string EffectiveMapId =>
         string.IsNullOrWhiteSpace(mapId)

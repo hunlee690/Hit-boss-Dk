@@ -1,5 +1,6 @@
 using System;
 using HitBoss.Social;
+using HitBoss.Purchases;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -11,8 +12,11 @@ namespace HitBoss.Currency
     {
         public static CurrencyManager Instance { get; private set; }
         [Min(0)] public int coinsPerKill = 10;
-        public int Coins => OnlineManager.Instance?.Profiles?.Current?.coins ?? 0;
-        public int Gems => OnlineManager.Instance?.Profiles?.Current?.gems ?? 0;
+        HitBossPurchaseBackend walletBackend;
+        public int Coins => walletBackend != null && walletBackend.UsesProtectedEconomy
+            ? walletBackend.CurrentWallet?.coins ?? 0 : OnlineManager.Instance?.Profiles?.Current?.coins ?? 0;
+        public int Gems => walletBackend != null && walletBackend.UsesProtectedEconomy
+            ? walletBackend.CurrentWallet?.gems ?? 0 : OnlineManager.Instance?.Profiles?.Current?.gems ?? 0;
         public event Action Changed;
         TMP_Text coinText, gemText;
 
@@ -24,6 +28,8 @@ namespace HitBoss.Currency
         }
         void Start()
         {
+            walletBackend = HitBossPurchaseBackend.Instance;
+            if (walletBackend != null) walletBackend.WalletChanged += Refresh;
             if (OnlineManager.Instance != null) OnlineManager.Instance.Changed += Refresh;
             BindDisplay();
             Refresh();
@@ -53,6 +59,7 @@ namespace HitBoss.Currency
         }
         void OnDestroy()
         {
+            if (walletBackend != null) walletBackend.WalletChanged -= Refresh;
             SceneManager.sceneLoaded -= SceneLoaded;
             if (OnlineManager.Instance != null) OnlineManager.Instance.Changed -= Refresh;
             if (Instance == this) Instance = null;

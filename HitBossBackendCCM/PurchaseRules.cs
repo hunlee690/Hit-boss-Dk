@@ -15,12 +15,52 @@ public sealed class ProtectedWallet
     public bool economyMigrationComplete;
     public bool allowTestPurchases;
     public Dictionary<string, string> purchaseCredits = new();
+    public HashSet<string> ownedShopItems = new(StringComparer.Ordinal);
+    public Dictionary<string, SpinOutcome> spins = new();
 }
 
 public sealed record VerifiedPurchase(string PlayerId, string ProductId, string ReceiptId);
+public sealed record SpinOutcome(int SpinIndex, int RewardIndex, int Coins, bool Duplicate);
 
 public static class PurchaseRules
 {
+    // Published offers from the main menu shop. Prices are enforced on the server.
+    static readonly Dictionary<string, int> ShopCoinPrices = new(StringComparer.Ordinal)
+    {
+        ["head.glasses"] = 2000,
+        ["head.helmet"] = 4500,
+        ["bag.bag"] = 2500,
+        ["body.08af9112a1a6467e9ee63072f9d39644"] = 3500,
+        ["body.7ee693eec4e14f0e8e3cf6a472594c19"] = 3500,
+        ["head.item-1"] = 1500,
+        ["bag.teal-backpack"] = 4000,
+        ["skates.azure-skates"] = 4500
+    };
+
+    static readonly Dictionary<string, int> ShopGemPrices = new(StringComparer.Ordinal)
+    {
+        ["head.gold-shades"] = 40,
+        ["head.gold-helmet"] = 60,
+        ["body.gold-racer"] = 100,
+        ["skates.gold-skates"] = 75
+    };
+
+    public static int BuyShopItem(ProtectedWallet wallet, string player, string itemId)
+    {
+        ValidateWallet(wallet, player);
+        if (string.IsNullOrWhiteSpace(itemId)) throw new InvalidOperationException("SHOP_OFFER_UNAVAILABLE");
+        bool usesGems = ShopGemPrices.TryGetValue(itemId, out int price);
+        if (!usesGems && !ShopCoinPrices.TryGetValue(itemId, out price))
+            throw new InvalidOperationException("SHOP_OFFER_UNAVAILABLE");
+        if (wallet.ownedShopItems.Contains(itemId)) return 0;
+        if (usesGems && wallet.gems < price) throw new InvalidOperationException("INSUFFICIENT_GEMS");
+        if (!usesGems && wallet.coins < price) throw new InvalidOperationException("INSUFFICIENT_COINS");
+
+        wallet.ownedShopItems.Add(itemId);
+        if (usesGems) wallet.gems -= price;
+        else wallet.coins -= price;
+        return price;
+    }
     public const string Package = "com.fallingupstudios.hitbossdk";
     public const string WalletKey = "hitboss_wallet_v1";
     public static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();

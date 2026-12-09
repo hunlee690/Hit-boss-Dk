@@ -1,0 +1,258 @@
+[
+  {
+    "available": true,
+    "rewards": [
+      {
+        "amount": 1,
+        "weight": 20.0,
+        "itemId": "head.7ae071daa64b4f3f95bdc02383cb0c27",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 15.0,
+        "itemId": "bag.violet-backpack",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 15.0,
+        "itemId": "head.crimson-cap",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 12.0,
+        "itemId": "head.azure-cap",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 10.0,
+        "itemId": "body.teal-racer",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 8.0,
+        "itemId": "body.violet-racer",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 150,
+        "weight": 17.0,
+        "itemId": "",
+        "type": 1,
+        "duplicateCoins": 25
+      },
+      {
+        "amount": 3,
+        "weight": 3.0,
+        "itemId": "",
+        "type": 2,
+        "duplicateCoins": 25
+      }
+    ],
+    "cost": 5,
+    "currency": 1,
+    "name": "Street Colors Spin"
+  },
+  {
+    "available": true,
+    "rewards": [
+      {
+        "amount": 1,
+        "weight": 20.0,
+        "itemId": "head.silver-shades",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 15.0,
+        "itemId": "head.silver-helmet",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 15.0,
+        "itemId": "skates.silver-skates",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 12.0,
+        "itemId": "body.silver-racer",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 10.0,
+        "itemId": "skates.azure-skates",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 8.0,
+        "itemId": "skates.crimson-skates",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 250,
+        "weight": 17.0,
+        "itemId": "",
+        "type": 1,
+        "duplicateCoins": 25
+      },
+      {
+        "amount": 5,
+        "weight": 3.0,
+        "itemId": "",
+        "type": 2,
+        "duplicateCoins": 25
+      }
+    ],
+    "cost": 10,
+    "currency": 1,
+    "name": "Silver Street Spin"
+  },
+  {
+    "available": true,
+    "rewards": [
+      {
+        "amount": 1,
+        "weight": 20.0,
+        "itemId": "head.gold-shades",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 15.0,
+        "itemId": "head.gold-helmet",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 15.0,
+        "itemId": "skates.gold-skates",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 12.0,
+        "itemId": "body.gold-racer",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 10.0,
+        "itemId": "head.7ae071daa64b4f3f95bdc02383cb0c27",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 8.0,
+        "itemId": "bag.violet-backpack",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 400,
+        "weight": 17.0,
+        "itemId": "",
+        "type": 1,
+        "duplicateCoins": 25
+      },
+      {
+        "amount": 15,
+        "weight": 3.0,
+        "itemId": "",
+        "type": 2,
+        "duplicateCoins": 25
+      }
+    ],
+    "cost": 20,
+    "currency": 1,
+    "name": "Gold Rush Spin"
+  },
+  {
+    "available": true,
+    "rewards": [
+      {
+        "amount": 1,
+        "weight": 20.0,
+        "itemId": "body.gold-racer",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 15.0,
+        "itemId": "body.silver-racer",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 15.0,
+        "itemId": "body.violet-racer",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 12.0,
+        "itemId": "body.teal-racer",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 10.0,
+        "itemId": "skates.silver-skates",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 1,
+        "weight": 8.0,
+        "itemId": "body.1",
+        "type": 0,
+        "duplicateCoins": 150
+      },
+      {
+        "amount": 600,
+        "weight": 17.0,
+        "itemId": "",
+        "type": 1,
+        "duplicateCoins": 25
+      },
+      {
+        "amount": 20,
+        "weight": 3.0,
+        "itemId": "",
+        "type": 2,
+        "duplicateCoins": 25
+      }
+    ],
+    "cost": 25,
+    "currency": 1,
+    "name": "Racer Collection Spin"
+  }
+]

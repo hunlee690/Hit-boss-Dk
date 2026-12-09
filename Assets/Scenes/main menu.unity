@@ -7677,7 +7677,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b7c85a3dd7b9e6b45b6d0fbe5a39c208, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HitBoss.Ads.LevelPlayAdsManager
-  androidAppKey: 
+  androidAppKey: 29fcc3bb5
+  bannerAdUnitId: ilv9h9tynixa4m9k
+  interstitialAdUnitId: 5i42v81rlzqowm2k
   rewardedGemAdUnitId: 
   consentGranted: 0
   gemsPerReward: 5
@@ -7731,7 +7733,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8fc522c4620d8c748b84ac65cf11ecc4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HitBoss.Purchases.HitBossPurchaseBackend
-  protectedEconomyEnabled: 0
+  protectedEconomyEnabled: 1
 --- !u!1 &467730654
 GameObject:
   m_ObjectHideFlags: 0
@@ -25362,7 +25364,7 @@ AudioSource:
   serializedVersion: 4
   OutputAudioMixerGroup: {fileID: 0}
   m_audioClip: {fileID: 0}
-  m_Resource: {fileID: 8300000, guid: cf62a57e293efb943b9475434a18e8a7, type: 3}
+  m_Resource: {fileID: 8300000, guid: dd227305403cccb419b78ea6a46f5cea, type: 3}
   m_PlayOnAwake: 1
   m_Volume: 0.065
   m_Pitch: 1
@@ -26441,7 +26443,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: -34.1}
+  m_AnchoredPosition: {x: 0, y: -14}
   m_SizeDelta: {x: 1108, y: 596.2}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1171065092
@@ -37469,7 +37471,7 @@ MonoBehaviour:
   m_ReferencePixelsPerUnit: 100
   m_ScaleFactor: 1
   m_ReferenceResolution: {x: 1080, y: 540}
-  m_ScreenMatchMode: 0
+  m_ScreenMatchMode: 1
   m_MatchWidthOrHeight: 0.5
   m_PhysicalUnit: 3
   m_FallbackScreenDPI: 96
@@ -37573,6 +37575,7 @@ MonoBehaviour:
   roomMenuController: {fileID: 0}
   playerModel: {fileID: 1654137837}
   rotateSpeed: 0.25
+  buttonClickSound: {fileID: 8300000, guid: 9d55ffb5b93b7814c9fca5bd08455bf8, type: 3}
 --- !u!1 &1810554154 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 2613269144250341983, guid: 4bf9686ad208b784789090896cf9bbff, type: 3}
@@ -39462,7 +39465,7 @@ MonoBehaviour:
   - itemId: head.gold-shades
     currency: 1
     price: 40
-    available: 0
+    available: 1
   - itemId: head.silver-shades
     currency: 0
     price: 700
@@ -39470,7 +39473,7 @@ MonoBehaviour:
   - itemId: head.gold-helmet
     currency: 1
     price: 60
-    available: 0
+    available: 1
   - itemId: head.silver-helmet
     currency: 0
     price: 900
@@ -39486,7 +39489,7 @@ MonoBehaviour:
   - itemId: body.gold-racer
     currency: 1
     price: 100
-    available: 0
+    available: 1
   - itemId: body.silver-racer
     currency: 0
     price: 1200
@@ -39510,7 +39513,7 @@ MonoBehaviour:
   - itemId: skates.gold-skates
     currency: 1
     price: 75
-    available: 0
+    available: 1
   - itemId: skates.silver-skates
     currency: 0
     price: 950

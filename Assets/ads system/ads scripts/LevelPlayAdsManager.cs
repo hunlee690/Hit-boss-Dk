@@ -12,6 +12,8 @@ namespace HitBoss.Ads
 
         [Header("LevelPlay Dashboard IDs")]
         [SerializeField] string androidAppKey;
+        [SerializeField] string bannerAdUnitId;
+        [SerializeField] string interstitialAdUnitId;
         [SerializeField] string rewardedGemAdUnitId;
         [SerializeField] bool consentGranted;
         [Header("Rewards")]
@@ -19,8 +21,13 @@ namespace HitBoss.Ads
 
         public bool Ready => rewardedAd != null && rewardedAd.IsAdReady();
         public string Status { get; private set; } = "Ads are not configured.";
+        LevelPlayBannerAd bannerAd;
+        LevelPlayInterstitialAd interstitialAd;
         LevelPlayRewardedAd rewardedAd;
         bool rewardGrantedThisShow;
+        bool startupInterstitialPending = true;
+        float startupAdDeadline;
+        float bannerRetryDelay = 15f;
 
         void Awake()
         {
@@ -31,8 +38,11 @@ namespace HitBoss.Ads
 
         void Start()
         {
-            if (string.IsNullOrWhiteSpace(androidAppKey) || string.IsNullOrWhiteSpace(rewardedGemAdUnitId)) return;
-            LevelPlay.SetConsent(consentGranted);
+            if (string.IsNullOrWhiteSpace(androidAppKey)) return;
+            startupAdDeadline = Time.realtimeSinceStartup + 12f;
+            if (AuthenticationManager.Instance != null)
+                AuthenticationManager.Instance.Changed += TryShowStartupInterstitial;
+            LevelPlayPrivacySettings.SetGDPRConsent(consentGranted);
             LevelPlay.OnInitSuccess += OnInitialized;
             LevelPlay.OnInitFailed += OnInitializationFailed;
             string playerId = AuthenticationManager.Instance?.PlayerId;
@@ -42,13 +52,46 @@ namespace HitBoss.Ads
 
         void OnInitialized(LevelPlayConfiguration configuration)
         {
-            rewardedAd = new LevelPlayRewardedAd(rewardedGemAdUnitId);
-            rewardedAd.OnAdLoaded += OnLoaded;
-            rewardedAd.OnAdLoadFailed += OnLoadFailed;
-            rewardedAd.OnAdDisplayFailed += OnDisplayFailed;
-            rewardedAd.OnAdRewarded += OnRewarded;
-            rewardedAd.OnAdClosed += OnClosed;
-            rewardedAd.LoadAd();
+            if (!string.IsNullOrWhiteSpace(bannerAdUnitId))
+            {
+                var bannerConfig = new LevelPlayBannerAd.Config.Builder()
+                    .SetSize(LevelPlayAdSize.BANNER)
+                    .SetPosition(LevelPlayBannerPosition.BottomCenter)
+                    .SetDisplayOnLoad(true)
+                    .SetRespectSafeArea(true)
+                    .Build();
+                bannerAd = new LevelPlayBannerAd(bannerAdUnitId, bannerConfig);
+                bannerAd.OnAdLoaded += OnBannerLoaded;
+                bannerAd.OnAdLoadFailed += OnBannerLoadFailed;
+                bannerAd.LoadAd();
+            }
+
+            if (!string.IsNullOrWhiteSpace(interstitialAdUnitId))
+            {
+                interstitialAd = new LevelPlayInterstitialAd(interstitialAdUnitId);
+                interstitialAd.OnAdLoaded += OnInterstitialLoaded;
+                interstitialAd.OnAdLoadFailed += OnInterstitialLoadFailed;
+                interstitialAd.OnAdDisplayFailed += OnInterstitialDisplayFailed;
+                interstitialAd.OnAdClosed += OnInterstitialClosed;
+                interstitialAd.LoadAd();
+            }
+
+            if (!string.IsNullOrWhiteSpace(rewardedGemAdUnitId))
+            {
+                rewardedAd = new LevelPlayRewardedAd(rewardedGemAdUnitId);
+                rewardedAd.OnAdLoaded += OnLoaded;
+                rewardedAd.OnAdLoadFailed += OnLoadFailed;
+                rewardedAd.OnAdDisplayFailed += OnDisplayFailed;
+                rewardedAd.OnAdRewarded += OnRewarded;
+                rewardedAd.OnAdClosed += OnClosed;
+                rewardedAd.LoadAd();
+            }
+        }
+
+        public void ShowMatchEndInterstitial()
+        {
+            if (interstitialAd == null || !interstitialAd.IsAdReady()) return;
+            interstitialAd.ShowAd("match_end");
         }
 
         public void ShowRewardedGems()
@@ -66,7 +109,7 @@ namespace HitBoss.Ads
         public void SetConsent(bool granted)
         {
             consentGranted = granted;
-            LevelPlay.SetConsent(granted);
+            LevelPlayPrivacySettings.SetGDPRConsent(granted);
         }
 
         void OnLoaded(LevelPlayAdInfo info) => Status = "Rewarded ad ready.";
@@ -76,6 +119,40 @@ namespace HitBoss.Ads
             Status = "Ad could not be shown.";
             rewardedAd?.LoadAd();
         }
+        void OnBannerLoaded(LevelPlayAdInfo info)
+        {
+            CancelInvoke(nameof(RetryBanner));
+            bannerRetryDelay = 15f;
+        }
+
+        void OnBannerLoadFailed(LevelPlayAdError error)
+        {
+            Debug.LogWarning("[Ads] Banner failed to load: " + error);
+            if (error.ErrorCode != 509 || IsInvoking(nameof(RetryBanner))) return;
+            Invoke(nameof(RetryBanner), bannerRetryDelay);
+            bannerRetryDelay = Mathf.Min(120f, bannerRetryDelay * 2f);
+        }
+
+        void RetryBanner() => bannerAd?.LoadAd();
+        void OnInterstitialLoaded(LevelPlayAdInfo info)
+        {
+            TryShowStartupInterstitial();
+        }
+        void TryShowStartupInterstitial()
+        {
+            if (!startupInterstitialPending || Time.realtimeSinceStartup > startupAdDeadline ||
+                AuthenticationManager.Instance?.State == AuthenticationState.SigningIn ||
+                interstitialAd == null || !interstitialAd.IsAdReady()) return;
+            startupInterstitialPending = false;
+            interstitialAd.ShowAd();
+        }
+        void OnInterstitialLoadFailed(LevelPlayAdError error) => Debug.LogWarning("[Ads] Interstitial failed to load: " + error);
+        void OnInterstitialDisplayFailed(LevelPlayAdInfo info, LevelPlayAdError error)
+        {
+            Debug.LogWarning("[Ads] Interstitial failed to display: " + error);
+            interstitialAd?.LoadAd();
+        }
+        void OnInterstitialClosed(LevelPlayAdInfo info) => interstitialAd?.LoadAd();
         void OnRewarded(LevelPlayAdInfo info, LevelPlayReward reward)
         {
             if (rewardGrantedThisShow) return;
@@ -88,6 +165,9 @@ namespace HitBoss.Ads
 
         void OnDestroy()
         {
+            if (AuthenticationManager.Instance != null)
+                AuthenticationManager.Instance.Changed -= TryShowStartupInterstitial;
+            CancelInvoke(nameof(RetryBanner));
             LevelPlay.OnInitSuccess -= OnInitialized;
             LevelPlay.OnInitFailed -= OnInitializationFailed;
             if (rewardedAd != null)
@@ -98,6 +178,20 @@ namespace HitBoss.Ads
                 rewardedAd.OnAdRewarded -= OnRewarded;
                 rewardedAd.OnAdClosed -= OnClosed;
                 rewardedAd.Dispose();
+            }
+            if (bannerAd != null)
+            {
+                bannerAd.OnAdLoaded -= OnBannerLoaded;
+                bannerAd.OnAdLoadFailed -= OnBannerLoadFailed;
+                bannerAd.Dispose();
+            }
+            if (interstitialAd != null)
+            {
+                interstitialAd.OnAdLoaded -= OnInterstitialLoaded;
+                interstitialAd.OnAdLoadFailed -= OnInterstitialLoadFailed;
+                interstitialAd.OnAdDisplayFailed -= OnInterstitialDisplayFailed;
+                interstitialAd.OnAdClosed -= OnInterstitialClosed;
+                interstitialAd.Dispose();
             }
             if (Instance == this) Instance = null;
         }

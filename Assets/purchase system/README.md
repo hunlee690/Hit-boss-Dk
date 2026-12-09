@@ -1,5 +1,21 @@
 # Hit Boss gem purchases — preparation status
 
+## Play Console product catalog to create
+
+Create these as **consumable** in-app products in the Play Console app whose package is `com.fallingupstudios.hitbossdk`:
+
+Current Play Console state (from the open product page): no one-time products exist yet, and Console asks for an APK containing `com.android.vending.BILLING` before product creation. The Unity project already has IAP 5.4.4 and the matching Android package ID; upload a fresh signed Android build from this project first, then create the products below.
+
+| Product ID | Gems granted by the server | India base price |
+| --- | ---: | ---: |
+| `gems_200` | 200 | ₹80 |
+| `gems_450` | 450 | ₹150 |
+| `gems_1000` | 1,000 | ₹350 |
+
+Set the India prices in Play Console. The game reads each user's localized price from Google Play; these rupee values are not hard-coded as client prices. Review Play Console's country-specific converted prices before activating the products.
+
+In Play Console, open **Monetize with Play → Products → One-time products → Create product** for each row. Use the exact ID shown above, enter a clear title/description, set the India price, and leave multi-quantity checkout disabled (the client and server intentionally accept one pack per order). Product IDs cannot be renamed or reused after creation, so check spelling before saving. Activate them when the internal-test build is ready for purchase tests.
+
 ## Prepared in the game
 
 - Unity IAP 5.4.4; one scripted store manager, no codeless auto-initialization.

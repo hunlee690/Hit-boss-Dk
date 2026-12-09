@@ -14,6 +14,7 @@ namespace HitBoss.Purchases
         {
             productId = id;
             packName.text = GemProducts.Amount(id).ToString("N0") + " GEMS";
+            if (manager != null) manager.Changed -= Refresh;
             manager = GemPurchaseManager.Instance;
             if (manager != null) manager.Changed += Refresh;
             buyButton.onClick.RemoveAllListeners();
@@ -22,9 +23,9 @@ namespace HitBoss.Purchases
         }
         void Refresh()
         {
-            price.text = manager != null ? manager.Price(productId) : "COMING SOON";
+            price.text = manager != null ? manager.Price(productId) : "UNAVAILABLE";
             buyButton.interactable = manager != null && manager.CanBuy(productId);
-            buttonLabel.text = buyButton.interactable ? "BUY" : "COMING SOON";
+            buttonLabel.text = manager != null ? manager.BuyLabel(productId) : "UNAVAILABLE";
         }
         void OnDestroy() { if (manager != null) manager.Changed -= Refresh; }
     }

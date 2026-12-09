@@ -133,7 +133,8 @@ namespace HitBoss.Authentication
                 string code = await GooglePlayGamesProvider.GetServerAuthCodeAsync();
                 await LinkOrSwitchAsync(
                     () => AuthenticationService.Instance.LinkWithGooglePlayGamesAsync(code),
-                    () => AuthenticationService.Instance.SignInWithGooglePlayGamesAsync(code));
+                    () => AuthenticationService.Instance.SignInWithGooglePlayGamesAsync(code),
+                    async () => code = await GooglePlayGamesProvider.GetServerAuthCodeAsync());
             }, "Google Play Games connected.");
         }
 
@@ -165,7 +166,7 @@ namespace HitBoss.Authentication
             catch (Exception e) { Fail(e, true); }
         }
 
-        async Task LinkOrSwitchAsync(Func<Task> link, Func<Task> signIn)
+        async Task LinkOrSwitchAsync(Func<Task> link, Func<Task> signIn, Func<Task> refreshCredential = null)
         {
             var auth = AuthenticationService.Instance;
             if (auth.IsSignedIn && !HasLinkedAccount)
@@ -177,7 +178,8 @@ namespace HitBoss.Authentication
                 }
                 catch (AuthenticationException e) when (e.ErrorCode == AuthenticationErrorCodes.AccountAlreadyLinked)
                 {
-                    // The selected provider belongs to another cloud account. Switch to it safely.
+                    // Play Games authorization codes can only be exchanged once.
+                    if (refreshCredential != null) await refreshCredential();
                 }
             }
             if (auth.IsSignedIn) auth.SignOut(false);

@@ -16,8 +16,9 @@ namespace HitBoss.Authentication
             PlayGamesPlatform.Instance.ManuallyAuthenticate(status => signIn.TrySetResult(status));
             if (await Task.WhenAny(signIn.Task, Task.Delay(120000)) != signIn.Task)
                 throw new TimeoutException("Google Play Games sign-in timed out.");
-            if (await signIn.Task != SignInStatus.Success)
-                throw new OperationCanceledException("Google Play Games sign-in was cancelled.");
+            var status = await signIn.Task;
+            if (status != SignInStatus.Success)
+                throw new InvalidOperationException($"Google Play Games sign-in could not complete ({status}). Try again or use another sign-in method.");
 
             var codeResult = new TaskCompletionSource<string>();
             PlayGamesPlatform.Instance.RequestServerSideAccess(false, code => codeResult.TrySetResult(code));
