@@ -55,7 +55,7 @@ public class MainMenu : MonoBehaviour
         if (customizeButton != null) customizeButton.onClick.AddListener(OpenCustomization);
         if (customizeBackButton != null) customizeBackButton.onClick.AddListener(OpenMainMenu);
         if (playButton != null) playButton.onClick.AddListener(StartOnlineMatch);
-        Bind(shopButton, OpenShop); Bind(coinShopButton, OpenShop); Bind(gemShopButton, OpenShop);
+        Bind(shopButton, OpenShop); Bind(coinShopButton, OpenShop); Bind(gemShopButton, OpenGemShop);
         Bind(gamePassButton, OpenGamePass); Bind(dailySpinButton, () => OpenSpin("DAILY SPIN"));
         Bind(gemSpinButton, () => OpenSpin("FREE GEM SPIN")); Bind(settingsButton, OpenSettings);
         Bind(shopBackButton, OpenMainMenu); Bind(gamePassBackButton, OpenMainMenu);
@@ -81,6 +81,7 @@ public class MainMenu : MonoBehaviour
     public void OpenMainMenu() => SetMenu(mainMenu);
     public void OpenCustomization() { SetMenu(customizeMenu); if (customizationManager != null) customizationManager.ShowHeadAccessories(); }
     public void OpenShop() { SetMenu(shopMenu); SelectShopSection(3); }
+    void OpenGemShop() { SetMenu(shopMenu); itemShop?.OpenGemPacks(); }
     public void OpenGamePass() => SetMenu(gamePassMenu);
     public void OpenSpin(string title) { spinOpenedFromShop = false; SetMenu(spinMenu); if (spinTitle != null) spinTitle.text = title; spinManager?.Open(title); }
     public void OpenSpin(int spinIndex) { spinOpenedFromShop = true; SetMenu(spinMenu); spinManager?.OpenSpin(spinIndex); }

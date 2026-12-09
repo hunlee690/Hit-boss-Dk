@@ -13,12 +13,13 @@ namespace HitBoss.Purchases
         [SerializeField] bool protectedEconomyEnabled;
         const string Module = "HitBossBackend";
         public static HitBossPurchaseBackend Instance { get; private set; }
-        public bool UsesProtectedEconomy => protectedEconomyEnabled;
+        public bool UsesProtectedEconomy => protectedEconomyEnabled && CurrentWallet != null &&
+            AuthenticationManager.Instance?.PlayerId == CurrentWallet.playerId;
         public ProtectedWalletBalance CurrentWallet { get; private set; }
         public event Action WalletChanged;
         bool verifiedReady;
         string readyPlayer;
-        public override bool Ready => protectedEconomyEnabled && verifiedReady &&
+        public override bool Ready => UsesProtectedEconomy && verifiedReady &&
             AuthenticationManager.Instance != null && AuthenticationManager.Instance.Ready &&
             AuthenticationManager.Instance.PlayerId == readyPlayer;
 
@@ -113,12 +114,14 @@ namespace HitBoss.Purchases
         }
         async void OnAuthenticated()
         {
-            if (!protectedEconomyEnabled) return;
             ClearWallet();
+            var auth = AuthenticationManager.Instance;
+            if (!protectedEconomyEnabled || auth == null || !auth.Ready || !auth.HasLinkedAccount) return;
+            string player = auth.PlayerId;
             try
             {
                 await ReadProtectedWalletAsync();
-                await PreflightAsync(AuthenticationManager.Instance.PlayerId);
+                await PreflightAsync(player);
             }
             catch { ResetReadiness(); }
         }
@@ -134,13 +137,14 @@ namespace HitBoss.Purchases
         {
             ResetReadiness();
             var auth = AuthenticationManager.Instance;
-            if (!protectedEconomyEnabled || auth == null || !auth.Ready || !auth.HasLinkedAccount || auth.PlayerId != authenticatedPlayerId) return false;
+            if (!UsesProtectedEconomy || auth == null || !auth.Ready || !auth.HasLinkedAccount || auth.PlayerId != authenticatedPlayerId) return false;
             var result = await CloudCodeService.Instance.CallModuleEndpointAsync<Readiness>(Module,
                 "GetPurchaseVerificationReadiness", new Dictionary<string, object>());
             if (auth == null || !auth.Ready || auth.PlayerId != authenticatedPlayerId || result == null ||
                 result.playerId != authenticatedPlayerId || !result.serverAuthenticationReady || !result.protectedWalletReady) return false;
             verifiedReady = true;
             readyPlayer = authenticatedPlayerId;
+            WalletChanged?.Invoke();
             return true;
         }
 
@@ -152,6 +156,11 @@ namespace HitBoss.Purchases
                 "FulfillGooglePlayGemPurchase", new Dictionary<string, object> { { "productId", productId }, { "purchaseToken", purchaseToken } });
             if (!Ready || readyPlayer != player || delivery == null || delivery.playerId != player)
                 throw new InvalidOperationException("PURCHASE_ACCOUNT_CHANGED");
+            if (delivery.delivered && delivery.protectedWalletReady && delivery.gemsBalance >= 0)
+            {
+                CurrentWallet.gems = delivery.gemsBalance;
+                WalletChanged?.Invoke();
+            }
             return delivery;
         }
         void OnDestroy()

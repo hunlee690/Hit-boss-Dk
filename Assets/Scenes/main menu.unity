@@ -7679,7 +7679,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::HitBoss.Ads.LevelPlayAdsManager
   androidAppKey: 29fcc3bb5
   bannerAdUnitId: ilv9h9tynixa4m9k
-  interstitialAdUnitId: 5i42v8rlzqowm2k
+  interstitialAdUnitId: 5i42v81rlzqowm2k
   rewardedGemAdUnitId: 
   consentGranted: 0
   gemsPerReward: 5
@@ -7733,7 +7733,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8fc522c4620d8c748b84ac65cf11ecc4, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HitBoss.Purchases.HitBossPurchaseBackend
-  protectedEconomyEnabled: 0
+  protectedEconomyEnabled: 1
 --- !u!1 &467730654
 GameObject:
   m_ObjectHideFlags: 0
@@ -39443,7 +39443,7 @@ MonoBehaviour:
   - itemId: head.gold-shades
     currency: 1
     price: 40
-    available: 0
+    available: 1
   - itemId: head.silver-shades
     currency: 0
     price: 700
@@ -39451,7 +39451,7 @@ MonoBehaviour:
   - itemId: head.gold-helmet
     currency: 1
     price: 60
-    available: 0
+    available: 1
   - itemId: head.silver-helmet
     currency: 0
     price: 900
@@ -39467,7 +39467,7 @@ MonoBehaviour:
   - itemId: body.gold-racer
     currency: 1
     price: 100
-    available: 0
+    available: 1
   - itemId: body.silver-racer
     currency: 0
     price: 1200
@@ -39491,7 +39491,7 @@ MonoBehaviour:
   - itemId: skates.gold-skates
     currency: 1
     price: 75
-    available: 0
+    available: 1
   - itemId: skates.silver-skates
     currency: 0
     price: 950

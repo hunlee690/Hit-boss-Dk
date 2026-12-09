@@ -53,6 +53,11 @@ namespace HitBoss.Authentication
         [UnityEngine.Scripting.Preserve]
         public void HandleSignInError(string error)
         {
+            if ((error ?? "").IndexOf("TYPE_USER_CANCELED", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                pending?.TrySetException(new OperationCanceledException("Google could not finish account verification."));
+                return;
+            }
             var status = System.Text.RegularExpressions.Regex.Match(error ?? "", @"^\s*(\d{1,5})\s*:");
             string code = status.Success ? status.Groups[1].Value : "";
             switch (code)

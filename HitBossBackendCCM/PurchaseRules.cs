@@ -37,16 +37,28 @@ public static class PurchaseRules
         ["skates.azure-skates"] = 4500
     };
 
+    static readonly Dictionary<string, int> ShopGemPrices = new(StringComparer.Ordinal)
+    {
+        ["head.gold-shades"] = 40,
+        ["head.gold-helmet"] = 60,
+        ["body.gold-racer"] = 100,
+        ["skates.gold-skates"] = 75
+    };
+
     public static int BuyShopItem(ProtectedWallet wallet, string player, string itemId)
     {
         ValidateWallet(wallet, player);
-        if (string.IsNullOrWhiteSpace(itemId) || !ShopCoinPrices.TryGetValue(itemId, out int price))
+        if (string.IsNullOrWhiteSpace(itemId)) throw new InvalidOperationException("SHOP_OFFER_UNAVAILABLE");
+        bool usesGems = ShopGemPrices.TryGetValue(itemId, out int price);
+        if (!usesGems && !ShopCoinPrices.TryGetValue(itemId, out price))
             throw new InvalidOperationException("SHOP_OFFER_UNAVAILABLE");
         if (wallet.ownedShopItems.Contains(itemId)) return 0;
-        if (wallet.coins < price) throw new InvalidOperationException("INSUFFICIENT_COINS");
+        if (usesGems && wallet.gems < price) throw new InvalidOperationException("INSUFFICIENT_GEMS");
+        if (!usesGems && wallet.coins < price) throw new InvalidOperationException("INSUFFICIENT_COINS");
 
         wallet.ownedShopItems.Add(itemId);
-        wallet.coins -= price;
+        if (usesGems) wallet.gems -= price;
+        else wallet.coins -= price;
         return price;
     }
     public const string Package = "com.fallingupstudios.hitbossdk";

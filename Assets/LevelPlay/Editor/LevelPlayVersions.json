@@ -6,6 +6,9 @@
     "displayName": "Unity Package",
     "packageURL": "https://github.com/ironsource-mobile/Unity-sdk/raw/master/${VERSION}/UnityLevelPlay_v${VERSION}.unitypackage",
     "versions": {
+      "9.7.0": {
+        "ironSourceSdkVersion": "[9.7.0, 10.0["
+      },
       "9.6.0": {
         "ironSourceSdkVersion": "[9.5.0, 10.0["
       },

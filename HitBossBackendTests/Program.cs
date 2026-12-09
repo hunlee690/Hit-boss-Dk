@@ -67,9 +67,17 @@ Check("shop charges server price once", () =>
 Check("shop rejects unavailable and unaffordable offers", () =>
 {
     var wallet = Wallet();
-    Reject(() => PurchaseRules.BuyShopItem(wallet, "player-A", "head.gold-shades"));
+    Reject(() => PurchaseRules.BuyShopItem(wallet, "player-A", "head.unknown"));
     Reject(() => PurchaseRules.BuyShopItem(wallet, "player-A", "head.glasses"));
     Assert(wallet.coins == 300 && wallet.ownedShopItems.Count == 0);
+});
+Check("gem shop spends gems once and preserves coins", () =>
+{
+    var wallet = Wallet();
+    Assert(PurchaseRules.BuyShopItem(wallet, "player-A", "head.gold-shades") == 40);
+    Assert(PurchaseRules.BuyShopItem(wallet, "player-A", "head.gold-shades") == 0);
+    Reject(() => PurchaseRules.BuyShopItem(wallet, "player-A", "body.gold-racer"));
+    Assert(wallet.gems == 60 && wallet.coins == 300 && wallet.ownedShopItems.Count == 1);
 });
 Check("spin cost and reward commit once", () =>
 {

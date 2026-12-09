@@ -25,7 +25,7 @@ namespace HitBoss.Purchases
         {
             price.text = manager != null ? manager.Price(productId) : "UNAVAILABLE";
             buyButton.interactable = manager != null && manager.CanBuy(productId);
-            buttonLabel.text = buyButton.interactable ? "BUY NOW" : "UNAVAILABLE";
+            buttonLabel.text = manager != null ? manager.BuyLabel(productId) : "UNAVAILABLE";
         }
         void OnDestroy() { if (manager != null) manager.Changed -= Refresh; }
     }

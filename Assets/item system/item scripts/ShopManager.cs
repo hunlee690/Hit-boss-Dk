@@ -361,6 +361,11 @@ namespace HitBoss.Items
                 return;
 
             var backend = HitBoss.Purchases.HitBossPurchaseBackend.Instance;
+            if (offer.currency == ShopCurrency.Gems && (backend == null || !backend.UsesProtectedEconomy))
+            {
+                SetStatus("Gem shop is unavailable until your account wallet is ready.");
+                return;
+            }
             if (backend != null && backend.UsesProtectedEconomy)
             {
                 if (protectedPurchasePending) return;

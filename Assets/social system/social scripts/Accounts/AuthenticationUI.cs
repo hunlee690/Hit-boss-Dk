@@ -22,6 +22,7 @@ namespace HitBoss.Authentication
         [SerializeField] float fadeSeconds = .2f;
         float logoutConfirmUntil;
         bool hidden;
+        Coroutine fade;
 
         void Start()
         {
@@ -85,6 +86,7 @@ namespace HitBoss.Authentication
         public void Show()
         {
             hidden = false;
+            if (fade != null) { StopCoroutine(fade); fade = null; }
             if (root == null) return;
             root.gameObject.SetActive(true);
             root.alpha = 1;
@@ -95,7 +97,7 @@ namespace HitBoss.Authentication
         {
             if (hidden || root == null) return;
             hidden = true;
-            StartCoroutine(FadeOut());
+            fade = StartCoroutine(FadeOut());
         }
 
         IEnumerator FadeOut()
@@ -109,6 +111,7 @@ namespace HitBoss.Authentication
             root.alpha = 0;
             root.interactable = root.blocksRaycasts = false;
             root.gameObject.SetActive(false);
+            fade = null;
         }
 
         void OnDestroy()

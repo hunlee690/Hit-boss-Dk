@@ -26,6 +26,8 @@ namespace HitBoss.Purchases
         public event Action<GemDelivery> Delivered;
         bool AccountReady => AuthenticationManager.Instance != null && AuthenticationManager.Instance.Ready && AuthenticationManager.Instance.HasLinkedAccount;
         bool BackendReady => backend != null && backend.Ready;
+        AuthenticationManager auth;
+        HitBossPurchaseBackend walletBackend;
 
         void Awake()
         {
@@ -33,6 +35,16 @@ namespace HitBoss.Purchases
             Instance = this;
             _ = ConnectAsync();
         }
+
+        void Start()
+        {
+            auth = AuthenticationManager.Instance;
+            if (auth != null) auth.Changed += OnAuthChanged;
+            walletBackend = backend as HitBossPurchaseBackend;
+            if (walletBackend != null) walletBackend.WalletChanged += OnAuthChanged;
+        }
+
+        void OnAuthChanged() => Changed?.Invoke();
 
         public async Task ConnectAsync()
         {
@@ -69,11 +81,24 @@ namespace HitBoss.Purchases
 
         public string Price(string id)
         {
-            if (products.TryGetValue(id, out var p) && Valid(p)) return p.metadata.localizedPriceString;
+            if (products.TryGetValue(id, out var p) && Valid(p))
+                return p.metadata.isoCurrencyCode == "INR"
+                    ? "INR " + p.metadata.localizedPrice.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
+                    : p.metadata.localizedPriceString;
             return connecting ? "LOADING..." : "UNAVAILABLE";
         }
 
         public bool CanBuy(string id) => !busy && pending.Count == 0 && connected && AccountReady && BackendReady && products.TryGetValue(id, out var p) && Valid(p);
+
+        public string BuyLabel(string id)
+        {
+            if (CanBuy(id)) return "BUY NOW";
+            if (busy || pending.Count > 0) return "PLEASE WAIT";
+            if (connecting) return "LOADING";
+            if (!connected || !products.TryGetValue(id, out var product) || !Valid(product)) return "UNAVAILABLE";
+            if (!AccountReady) return "SIGN IN FIRST";
+            return "STORE NOT READY";
+        }
 
         public async void Buy(string id)
         {
@@ -174,6 +199,8 @@ namespace HitBoss.Purchases
         void SetStatus(string value) { Status = value; Changed?.Invoke(); }
         void OnDestroy()
         {
+            if (walletBackend != null) walletBackend.WalletChanged -= OnAuthChanged;
+            if (auth != null) auth.Changed -= OnAuthChanged;
             if (store != null)
             {
                 store.OnStoreConnected -= Connected; store.OnStoreDisconnected -= Disconnected;
