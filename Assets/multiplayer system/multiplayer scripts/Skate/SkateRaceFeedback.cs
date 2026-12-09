@@ -23,8 +23,8 @@ namespace HitBoss.Multiplayer.Skate
         [SerializeField] Transform canvas;
         [SerializeField] TMP_Text banner, summary, leftResults, rightResults, countdown;
         [SerializeField] TMP_Text[] podium = new TMP_Text[3];
-        [SerializeField] TMP_Text slide, punch, item;
-        [SerializeField] RectTransform slideCover, punchCover;
+        [SerializeField] TMP_Text slide, item;
+        [SerializeField] RectTransform slideCover;
         [SerializeField] UnityEngine.UI.Image itemIcon;
         public Sprite bombIcon, mineIcon;
         [Header("Editable scene UI")]
@@ -57,7 +57,6 @@ namespace HitBoss.Multiplayer.Skate
             banner = Label("Race announcement", canvas, new Vector2(.2f,.73f), new Vector2(.8f,.83f), 30);
             banner.gameObject.SetActive(false);
             slide = Ability("SLIDE · LMB", 0, out slideCover);
-            punch = Ability("PUNCH · RMB", 1, out punchCover);
             if (rules.uiTheme != null)
             {
                 artwork=gameObject.AddComponent<RaceHUDArtwork>();
@@ -97,11 +96,6 @@ namespace HitBoss.Multiplayer.Skate
             if(rules.uiTheme!=null)RaceHUDArtwork.Skin(panel,rules.uiTheme.abilityPanel);
             cover=Panel("Cooldown",panel,Vector2.zero,Vector2.one,new Color(.2f,.47f,.58f,.55f));
             var label=Label("Label",panel,Vector2.zero,Vector2.one,15,title);
-            if(index==1&&rules.uiTheme!=null)
-            {
-                RaceHUDArtwork.Picture("Punch icon",panel,rules.uiTheme.punch,new Vector2(.025f,.15f),new Vector2(.20f,.85f));
-                Anchor(label.rectTransform,new Vector2(.21f,0),Vector2.one);
-            }
             return label;
         }
 
@@ -150,7 +144,6 @@ namespace HitBoss.Multiplayer.Skate
             if (slideCover == null) return;
             controlsVisible = visible;
             slideCover.parent.gameObject.SetActive(visible);
-            punchCover.parent.gameObject.SetActive(visible);
             if (!visible && banner != null) banner.gameObject.SetActive(false);
         }
 
@@ -191,11 +184,9 @@ namespace HitBoss.Multiplayer.Skate
             if (banner!=null && (Time.unscaledTime>=bannerUntil || !controlsVisible)) banner.gameObject.SetActive(false);
             if (local!=null && local.IsSpawned && slide!=null)
             {
-                float slideWait=local.CooldownRemaining(0), punchWait=local.CooldownRemaining(1);
-                slideCover.anchorMax=new Vector2(Mathf.Clamp01(local.CooldownFraction(0)),1);
-                punchCover.anchorMax=new Vector2(Mathf.Clamp01(local.CooldownFraction(1)),1);
+                float slideWait=local.CooldownRemaining();
+                slideCover.anchorMax=new Vector2(Mathf.Clamp01(local.CooldownFraction()),1);
                 slide.text="SLIDE · LMB"+(slideWait>.01f?"  "+slideWait.ToString("F1")+"s":"  READY");
-                punch.text="PUNCH · RMB"+(punchWait>.01f?"  "+punchWait.ToString("F1")+"s":"  READY");
             }
             for (int i=confetti.Count-1;i>=0;i--)
             {

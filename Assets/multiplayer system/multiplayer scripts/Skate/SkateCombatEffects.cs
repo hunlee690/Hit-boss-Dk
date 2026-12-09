@@ -70,36 +70,31 @@ namespace HitBoss.Multiplayer.Skate
             }
         }
 
-        public static void SpawnMelee(Transform fighter, bool slide)
+        public static void SpawnSlide(Transform fighter)
         {
             if (fighter == null || !AllowEffect(fighter.position,40f)) return;
-            Vector3 position = fighter.position + Vector3.up * (slide ? .35f : 1.05f)
-                + fighter.forward * (slide ? 1.15f : .9f);
-            Color primary = slide
-                ? new Color(.15f, .8f, 1f, .9f)
-                : new Color(1f, .8f, .2f, .95f);
-            Color secondary = slide
-                ? new Color(.75f, 1f, 1f, .1f)
-                : new Color(1f, .25f, .08f, .1f);
+            Vector3 position = fighter.position + Vector3.up * .35f + fighter.forward * 1.15f;
+            Color primary = new Color(.15f, .8f, 1f, .9f);
+            Color secondary = new Color(.75f, 1f, 1f, .1f);
 
             ParticleSystem particles = CreateParticles(
-                slide ? "Slide Spark" : "Punch Spark",
+                "Slide Spark",
                 position,
                 primary,
                 secondary,
-                slide ? 13 : 9,
-                slide ? 2.8f : 2.1f,
-                slide ? .13f : .1f,
-                slide ? .34f : .25f,
+                13,
+                2.8f,
+                .13f,
+                .34f,
                 .08f);
 
             ParticleSystem.ShapeModule shape = particles.shape;
             shape.shapeType = ParticleSystemShapeType.Cone;
-            shape.angle = slide ? 16f : 25f;
+            shape.angle = 16f;
             shape.radius = .12f;
             particles.transform.rotation = Quaternion.LookRotation(fighter.forward);
-            RestartBurst(particles, slide ? 13 : 9);
-            if (slide) SpawnSlideTrail(fighter);
+            RestartBurst(particles, 13);
+            SpawnSlideTrail(fighter);
         }
 
         public static void SpawnExplosion(Vector3 position, bool mine)

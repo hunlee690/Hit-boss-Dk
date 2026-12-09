@@ -24,13 +24,12 @@ namespace HitBoss.Multiplayer.Skate
         public readonly NetworkVariable<double> AttackReadyAt = new NetworkVariable<double>();
         public readonly NetworkVariable<float> AttackCooldownSeconds = new NetworkVariable<float>(.9f);
         public readonly NetworkVariable<double> SlideReadyAt = new NetworkVariable<double>();
-        public readonly NetworkVariable<double> PunchReadyAt = new NetworkVariable<double>();
         public readonly NetworkVariable<double> ProtectedUntil = new NetworkVariable<double>();
         public readonly NetworkVariable<float> PackAssist = new NetworkVariable<float>();
         public bool IsProtected => IsSpawned && Now < ProtectedUntil.Value;
         public float PackSpeed => CanAct ? PackAssist.Value : 0f;
-        public float CooldownRemaining(byte action) => Mathf.Max(0f, (float)(System.Math.Max(AttackReadyAt.Value, action == 0 ? SlideReadyAt.Value : PunchReadyAt.Value) - Now));
-        public float CooldownFraction(byte action) => CooldownRemaining(action) / Mathf.Max(.1f, action == 0 ? tuning.slideCooldown : tuning.punchCooldown);
+        public float CooldownRemaining() => Mathf.Max(0f, (float)(System.Math.Max(AttackReadyAt.Value, SlideReadyAt.Value) - Now));
+        public float CooldownFraction() => CooldownRemaining() / Mathf.Max(.1f, tuning.slideCooldown);
         public float AttackCooldown01 => Mathf.Clamp01((float)(AttackReadyAt.Value - Now) / Mathf.Max(.1f, AttackCooldownSeconds.Value));
         public bool ReleasingMines => mineSequence;
         public readonly NetworkVariable<int> Deaths = new NetworkVariable<int>();
@@ -65,7 +64,6 @@ namespace HitBoss.Multiplayer.Skate
         RagdollController ragdoll;
         Rigidbody body;
         double nextAttack, recoverAt;
-        byte pendingAttack;
         bool mineSequence, botBoostHeld;
         double nextMine, mineSequenceEndsAt;
         int lastRewardedKills;
@@ -229,7 +227,6 @@ namespace HitBoss.Multiplayer.Skate
             if (IsOwner && !Player.IsBot.Value && !Player.IsPaused && CanAct && Mouse.current != null && !Application.isMobilePlatform && !(UnityEngine.EventSystems.EventSystem.current?.IsPointerOverGameObject()??false))
             {
                 if (Mouse.current.leftButton.wasPressedThisFrame) RequestAttackRpc(0);
-                if (Mouse.current.rightButton.wasPressedThisFrame) RequestAttackRpc(1);
                 if (Mouse.current.middleButton.wasPressedThisFrame && ItemCount.Value > 0)
                 {
                     if (Item.Value == 1) localChargeStart = Time.unscaledTime;
@@ -257,14 +254,13 @@ namespace HitBoss.Multiplayer.Skate
                 hitPending = false;
                 if (CanAct)
                 {
-                    if (pendingAttack == 2) { mineSequence = true; nextMine = Now; mineSequenceEndsAt = Now + 3.5; }
-                    else MeleeOnServer(pendingAttack);
+                    mineSequence = true; nextMine = Now; mineSequenceEndsAt = Now + 3.5;
                 }
             }
             if (CanAct && Now < SlideUntil.Value && Now >= nextSlideHit)
             {
                 nextSlideHit = Now + .035;
-                MeleeOnServer(0);
+                SlideHitOnServer();
             }
             if (Downed.Value && Now >= recoverAt) RecoverOnServer();
             if (!Downed.Value && rules.FellOff(this))
@@ -278,8 +274,8 @@ namespace HitBoss.Multiplayer.Skate
             ReserveBoosting.Value = usingReserve;
             if (usingReserve) BoostReserve.Value = Mathf.Max(0f, BoostReserve.Value - Time.fixedDeltaTime);
         }
-        public void MobileAttack(byte action)
-        {if(IsSpawned&&IsOwner&&!Player.IsBot.Value&&CanAct&&!Player.IsPaused)RequestAttackRpc(action);}
+        public void MobileSlide()
+        {if(IsSpawned&&IsOwner&&!Player.IsBot.Value&&CanAct&&!Player.IsPaused)RequestAttackRpc(0);}
         public void MobileItem(bool held)
         {
             if(!IsSpawned||!IsOwner||Player.IsBot.Value)return;
@@ -324,7 +320,7 @@ namespace HitBoss.Multiplayer.Skate
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
         void HoldBoostRpc(bool held) { serverBoostHeld = !Player.IsBot.Value && held && CanAct; }
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
-        public void RequestAttackRpc(byte action) { if (!Player.IsBot.Value && action < 2) AttackOnServer(action); }
+        public void RequestAttackRpc(byte action) { if (!Player.IsBot.Value && action == 0) AttackOnServer(0); }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
         void ThrowButtonRpc(bool pressed, Vector3 aim)
@@ -348,12 +344,10 @@ namespace HitBoss.Multiplayer.Skate
 
         public bool AttackOnServer(byte action, float charge = .35f, Vector3 aim = default)
         {
-            if (!IsServer || !CanAct || Now < nextAttack || action > 2) return false;
+            if (!IsServer || !CanAct || Now < nextAttack || (action != 0 && action != 2)) return false;
             if (mineSequence || hitPending || action == 2 && ItemCount.Value <= 0) return false;
             if (action == 0 && (Now < SlideReadyAt.Value || !Player.Skating.Value || !Player.movement.SampleSkateSurface(out _))) return false;
-            if (action == 1 && Now < PunchReadyAt.Value) return false;
             if (action == 0) SlideReadyAt.Value = Now + tuning.slideCooldown;
-            if (action == 1) PunchReadyAt.Value = Now + tuning.punchCooldown;
             AttackCooldownSeconds.Value = Mathf.Max(.65f, Player.movement.attackDuration);
             nextAttack = Now + AttackCooldownSeconds.Value;
             AttackReadyAt.Value = nextAttack;
@@ -367,7 +361,6 @@ namespace HitBoss.Multiplayer.Skate
                 UseThrowableOnServer(true, charge, aim);
             else
             {
-                pendingAttack = action;
                 hitAt = Now + .2;
                 hitPending = true;
             }
@@ -377,22 +370,22 @@ namespace HitBoss.Multiplayer.Skate
         [Rpc(SendTo.Everyone)]
         void AnimateRpc(byte action)
         {
-            Player.movement.PlayCombatAnimation(action == 0 ? "slide" : action == 1 ? "punch" : "throw");
-            if (action < 2)
-                SkateCombatEffects.SpawnMelee(Player.movement.transform, action == 0);
+            if (action != 0 && action != 2) return;
+            Player.movement.PlayCombatAnimation(action == 0 ? "slide" : "throw");
+            if (action == 0)
+                SkateCombatEffects.SpawnSlide(Player.movement.transform);
         }
-        void MeleeOnServer(byte action)
+        void SlideHitOnServer()
         {
-            float range = action == 0 ? 3.15f : 2.2f;
+            const float range = 3.15f;
             foreach (var other in Players)
             {
                 if (other == this || !other.Active || other.Finished.Value || other.Downed.Value || other.HasFinishedRace) continue;
                 var delta = other.Position - Position;
                 if (delta.magnitude > range || Vector3.Dot(Player.movement.transform.forward, delta.normalized) < .15f || !ClearPath(Position, other.Position)) continue;
-                if (action == 0 && !slideHits.Add(other.NetworkObjectId)) continue;
-                other.DamageOnServer(action == 0 ? tuning.slideDamage : tuning.punchDamage, this, Position,
-                    action == 0 ? tuning.slideForce : tuning.punchForce, action == 0 ? tuning.slideUpwardForce : tuning.punchUpwardForce,
-                    action == 0 ? tuning.slideRagdollTime : tuning.punchRagdollTime);
+                if (!slideHits.Add(other.NetworkObjectId)) continue;
+                other.DamageOnServer(tuning.slideDamage, this, Position,
+                    tuning.slideForce, tuning.slideUpwardForce, tuning.slideRagdollTime);
             }
         }
         public static bool ClearPath(Vector3 from, Vector3 to)
@@ -515,7 +508,6 @@ namespace HitBoss.Multiplayer.Skate
             if (ahead < .35f) return false;
             if (Item.Value == 1 && distance > 5f && distance < 18f)
                 return AttackOnServer(2, .35f, (delta.normalized + Vector3.up * .18f).normalized);
-            if (distance < 2.2f && Now >= PunchReadyAt.Value) return AttackOnServer(1);
             return distance > 2f && distance < 5.5f && Now >= SlideReadyAt.Value && AttackOnServer(0);
         }
     }

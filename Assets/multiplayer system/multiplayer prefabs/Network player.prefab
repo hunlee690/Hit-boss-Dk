@@ -2780,19 +2780,14 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::HitBoss.Multiplayer.Skate.SkatePlayerSettings
   maxHealth: 3
   slideDamage: 1
-  punchDamage: 3
   slideRagdollTime: 0.8
   slideForce: 2.5
   slideUpwardForce: 0.2
-  punchRagdollTime: 1
-  punchForce: 4.5
-  punchUpwardForce: 0.5
   throwPoint: {fileID: 1114749276601652738}
   bombForwardSpeed: 12
   bombUpwardSpeed: 4
   minePlaceDistance: 1
   slideCooldown: 2.2
-  punchCooldown: 1
 --- !u!1 &3402473761435352974
 GameObject:
   m_ObjectHideFlags: 0
@@ -3817,37 +3812,6 @@ SkinnedMeshRenderer:
     m_Center: {x: -0.000005884911, y: -0.008250939, z: 0.00063758215}
     m_Extent: {x: 0.0019302813, y: 0.0028211884, z: 0.003477707}
   m_DirtyAABB: 0
---- !u!1 &4843091450837757042
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 1562109385062547707}
-  m_Layer: 0
-  m_Name: PunchHitPoint
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &1562109385062547707
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 4843091450837757042}
-  serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 1375139801278413523}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &4856175929100715923
 GameObject:
   m_ObjectHideFlags: 0
@@ -5788,7 +5752,6 @@ Transform:
   - {fileID: 563344846163320213}
   - {fileID: 6191536067203630534}
   - {fileID: 2556231107034974375}
-  - {fileID: 1562109385062547707}
   - {fileID: 710402205275250706}
   - {fileID: 1114749276601652738}
   - {fileID: 3727030748764845939}
@@ -5862,10 +5825,6 @@ MonoBehaviour:
       ParameterType: 1
     - name: jump
       NameHash: -1481439722
-      Synchronize: 1
-      ParameterType: 4
-    - name: punch
-      NameHash: 752971864
       Synchronize: 1
       ParameterType: 4
     - name: slide
