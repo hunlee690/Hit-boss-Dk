@@ -41,6 +41,8 @@ namespace HitBoss.Multiplayer.Skate
         float bannerUntil, confettiUntil;
         AudioSource audioSource;
         AudioClip finishSound;
+        AudioClip killSound, fallSound;
+        AudioSource feedbackAudio;
         [SerializeField] RaceHUDArtwork artwork;
 
         public void Bind(MatchHUD sceneHud, SkateMatchRules match)
@@ -124,6 +126,50 @@ namespace HitBoss.Multiplayer.Skate
         {
             if (banner==null) return;
             banner.text=text;banner.color=color;bannerUntil=Time.unscaledTime+seconds;banner.gameObject.SetActive(true);
+            banner.GetComponent<HitBoss.UI.UIEntrance>()?.Replay();
+        }
+        public void ShowKillCombo(string title, int coins, int combo)
+        {
+            if (killNotice == null) return;
+            killNotice.richText = true;
+            killNotice.fontStyle = FontStyles.Bold;
+            killNotice.text = title + "\n<size=55%>+" + coins + " COINS</size>";
+            killNotice.color = combo >= 4 ? new Color(.3f, 1f, 1f) : combo == 3 ? new Color(1f, .4f, .8f) :
+                combo == 2 ? new Color(1f, .65f, .15f) : new Color(1f, .9f, .25f);
+            killNotice.gameObject.SetActive(true);
+            killNotice.GetComponent<HitBoss.UI.UIEntrance>()?.Replay();
+            PlayFeedback(true, combo);
+        }
+        public void ShowFall(byte kind)
+        {
+            Notice(kind == 1 ? "KNOCKED OUT!" : kind == 2 ? "FELL OFF!" : "KNOCKED DOWN!",
+                new Color(1f, .65f, .25f), 1.5f);
+            PlayFeedback(false, 0);
+        }
+        void PlayFeedback(bool kill, int combo)
+        {
+            if (feedbackAudio == null)
+            {
+                feedbackAudio = gameObject.AddComponent<AudioSource>();
+                feedbackAudio.playOnAwake = false; feedbackAudio.spatialBlend = 0;
+            }
+            if (kill && killSound == null) killSound = MakeCue(true);
+            if (!kill && fallSound == null) fallSound = MakeCue(false);
+            feedbackAudio.pitch = kill ? 1f + Mathf.Min(5, combo - 1) * .09f : 1f;
+            feedbackAudio.PlayOneShot(kill ? killSound : fallSound, .25f * PlayerPrefs.GetFloat("settings.effects", 1f));
+        }
+        static AudioClip MakeCue(bool kill)
+        {
+            const int rate = 22050;
+            var samples = new float[(int)(rate * .24f)];
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float t = (float)i / rate, fade = Mathf.Clamp01(t / .008f) * Mathf.Exp(-t * 18);
+                float phase = kill ? 440 * t + 850 * t * t : 220 * t - 230 * t * t;
+                samples[i] = (Mathf.Sin(phase * Mathf.PI * 2) + Mathf.Sin(phase * Mathf.PI * 3) * .25f) * fade * .5f;
+            }
+            var clip = AudioClip.Create(kill ? "Kill combo chime" : "Knockdown cue", samples.Length, 1, rate, false);
+            clip.SetData(samples, 0); return clip;
         }
         public void UpdateRace(SkateCombat player)
         {
@@ -235,6 +281,8 @@ namespace HitBoss.Multiplayer.Skate
         void OnDestroy()
         {
             if(finishSound!=null)Destroy(finishSound);
+            if(killSound!=null)Destroy(killSound);
+            if(fallSound!=null)Destroy(fallSound);
         }
     }
 }

@@ -1,0 +1,50 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1d2a73bee63eb09438d4c948eac8f394, type: 3}
+  m_Name: Skate VFX Settings
+  m_EditorClassIdentifier: Assembly-CSharp::HitBoss.Multiplayer.Skate.SkateVfxSettings
+  hit:
+    prefab: {fileID: 3022102558446658867, guid: cd3d579a2d65b3241a1812f639db37ec, type: 3}
+    scale: 1.15
+    lifetime: 2
+  knockout:
+    prefab: {fileID: 85941164691198867, guid: bad3cf055489f0e4e9cd51bd9cdb7008, type: 3}
+    scale: 1.4
+    lifetime: 2
+  fall:
+    prefab: {fileID: 2054803858064431036, guid: 500c1d6ddd48f2c4092af85e4e941eb2, type: 3}
+    scale: 1.1
+    lifetime: 2
+  bombBlast:
+    prefab: {fileID: 271054424957760564, guid: 1468eeb0963ddad41909c04ad8af0aee, type: 3}
+    scale: 1.8
+    lifetime: 2
+  mineBlast:
+    prefab: {fileID: 3042519775331041172, guid: 841004c4c6a39e244abe2257394de913, type: 3}
+    scale: 1.35
+    lifetime: 2
+  pickup:
+    prefab: {fileID: 4367466542359643468, guid: c92836c3a8e05ad4494f15363d4534b8, type: 3}
+    scale: 0.95
+    lifetime: 2
+  recovery:
+    prefab: {fileID: 4367466542359643468, guid: c92836c3a8e05ad4494f15363d4534b8, type: 3}
+    scale: 0.85
+    lifetime: 2
+  slide:
+    prefab: {fileID: 3022102558446658867, guid: cd3d579a2d65b3241a1812f639db37ec, type: 3}
+    scale: 0.75
+    lifetime: 2
+  boost:
+    prefab: {fileID: 4367466542359643468, guid: c92836c3a8e05ad4494f15363d4534b8, type: 3}
+    scale: 0.9
+    lifetime: 2

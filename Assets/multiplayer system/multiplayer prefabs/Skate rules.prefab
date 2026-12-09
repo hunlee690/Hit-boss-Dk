@@ -48,10 +48,13 @@ MonoBehaviour:
   bomb: {fileID: 372438570037369826, guid: 3e44cd6f43907824c95baf05e6585a75, type: 3}
   mine: {fileID: 5962145395321937575, guid: c2fe25a114a69fa46b340891fce151da, type: 3}
   spikes: {fileID: 8450363432026043995, guid: 3ee29e41c38cd7d47a71dd1a8479b0d1, type: 3}
+  fireball: {fileID: 2298121054671685790, guid: 5f313d94a1b5110448cc5e89797941f0, type: 3}
+  shieldVisual: {fileID: 4688919698689062502, guid: 8b57fa07ad0012d4ca420a0028e4fb11, type: 3}
   markerMaterial: {fileID: 2100000, guid: 5acb530d10feb1d45b2bb9cdf7929f4f, type: 2}
   effectsMaterial: {fileID: 2100000, guid: 10571025cbee79d49814cfb8afecc9c4, type: 2}
   trailMaterial: {fileID: 2100000, guid: ecac4655eb03f634fa0268d227b3140d, type: 2}
   uiTheme: {fileID: 11400000, guid: f4fed728fec5e1e46874f093386ab9aa, type: 2}
+  combatVfx: {fileID: 11400000, guid: 4ca97e1ba8123db40a278dd0d2e598be, type: 2}
   pickupSound: {fileID: 8300000, guid: 2ab3d3069e016b24d999f8a2cbe8b3ad, type: 3}
   respawnDelay: 0.75
   baseSkateSpeed: 19

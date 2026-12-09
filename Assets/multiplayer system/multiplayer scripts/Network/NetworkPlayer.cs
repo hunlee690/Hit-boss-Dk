@@ -153,12 +153,6 @@ namespace HitBoss.Multiplayer
                 brain.Initialize(this);
             }
 
-            if (MatchConnection.Instance != null &&
-                MatchConnection.Instance.ActiveRules != null)
-            {
-                MatchConnection.Instance.ActiveRules.ConfigurePlayer(this, mode);
-            }
-
             Loadout.OnValueChanged += LoadoutChanged;
 
             if (IsOwner && !IsBot.Value && MatchConnection.Instance != null)
@@ -198,6 +192,13 @@ namespace HitBoss.Multiplayer
                 SkateChanged(false, Skating.Value);
 
             NameChanged(default, Username.Value);
+
+            // Apply identity and equipment before camera/mode presentation starts.
+            if (MatchConnection.Instance != null &&
+                MatchConnection.Instance.ActiveRules != null)
+            {
+                MatchConnection.Instance.ActiveRules.ConfigurePlayer(this, mode);
+            }
         }
 
         void LoadoutChanged(NetworkLoadout previous, NetworkLoadout next)

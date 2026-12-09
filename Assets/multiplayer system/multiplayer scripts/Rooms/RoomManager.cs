@@ -14,6 +14,7 @@ namespace HitBoss.Multiplayer
     [DefaultExecutionOrder(-90)]
     public sealed class RoomManager : MonoBehaviour
     {
+        public const int MatchmakingSeconds = 8;
         public static RoomManager Instance { get; private set; }
         public MultiplayerMode[] modes;
         public MultiplayerMap[] maps;
@@ -123,7 +124,7 @@ namespace HitBoss.Multiplayer
             }
             Attach(found ?? await service.CreateAsync(mode, map, name, true));
             if (!IsHost) await UnityRoomService.SetReadyAsync(Room, true);
-            SetStatus(IsHost ? "Looking for players for 15 seconds. Empty places will use bots." : "Joined online match. Waiting for the host...");
+            SetStatus(IsHost ? "Looking for players for 8 seconds. Empty places will use bots." : "Joined online match. Waiting for the host...");
         });
         public Task ToggleBotsAsync() => RunAsync(async () =>
         {
@@ -150,7 +151,7 @@ namespace HitBoss.Multiplayer
         void Attach(ISession room)
         {
             Room = room; originalHost = room.Host; nextRefresh = Time.unscaledTime + 12;
-            publicStartTime = Time.unscaledTime + 15; autoStartIssued = false;
+            publicStartTime = Time.unscaledTime + MatchmakingSeconds; autoStartIssued = false;
             roomLifetime = new CancellationTokenSource();
             Room.Changed += RoomChanged; Room.Deleted += RoomEnded; Room.RemovedFromSession += RoomEnded;
             Room.SessionHostChanged += HostChanged; Notify();

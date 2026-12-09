@@ -16,6 +16,7 @@ namespace HitBoss.Multiplayer.Skate
         const float SlideSpeedBonus = 11f;
         const float BoostPickupSeconds = 6f;
         public const float MaxBoostReserve = 12f;
+        public const float OpeningSlideSeconds = 3f;
         public static readonly List<SkateCombat> Players = new List<SkateCombat>();
         public readonly NetworkVariable<int> Health = new NetworkVariable<int>(3);
         public readonly NetworkVariable<int> Kills = new NetworkVariable<int>();
@@ -26,9 +27,13 @@ namespace HitBoss.Multiplayer.Skate
         public readonly NetworkVariable<double> SlideReadyAt = new NetworkVariable<double>();
         public readonly NetworkVariable<double> ProtectedUntil = new NetworkVariable<double>();
         public readonly NetworkVariable<float> PackAssist = new NetworkVariable<float>();
-        public bool IsProtected => IsSpawned && Now < ProtectedUntil.Value;
+        public readonly NetworkVariable<double> ShieldUntil = new NetworkVariable<double>();
+        public bool Shielded => IsSpawned && Now < ShieldUntil.Value;
+        public float ShieldRemaining => IsSpawned ? Mathf.Max(0, (float)(ShieldUntil.Value - Now)) : 0;
+        public bool IsProtected => IsSpawned && (Now < ProtectedUntil.Value || Shielded);
         public float PackSpeed => CanAct ? PackAssist.Value : 0f;
-        public float CooldownRemaining() => Mathf.Max(0f, (float)(System.Math.Max(AttackReadyAt.Value, SlideReadyAt.Value) - Now));
+        public float CooldownRemaining() => Mathf.Max(0f, (float)(System.Math.Max(AttackReadyAt.Value,
+            System.Math.Max(SlideReadyAt.Value, StartsAt.Value + OpeningSlideSeconds)) - Now));
         public float CooldownFraction() => CooldownRemaining() / Mathf.Max(.1f, tuning.slideCooldown);
         public float AttackCooldown01 => Mathf.Clamp01((float)(AttackReadyAt.Value - Now) / Mathf.Max(.1f, AttackCooldownSeconds.Value));
         public bool ReleasingMines => mineSequence;
@@ -36,7 +41,8 @@ namespace HitBoss.Multiplayer.Skate
         public readonly NetworkVariable<int> Item = new NetworkVariable<int>();
         public readonly NetworkVariable<int> ItemCount = new NetworkVariable<int>();
         public static string ItemName(int item) => item == (int)SkateWeapon.Bomb ? "BOMB"
-            : item == (int)SkateWeapon.Mine ? "MINES" : item == (int)SkateWeapon.Spikes ? "SPIKES" : "ITEM";
+            : item == (int)SkateWeapon.Mine ? "MINES" : item == (int)SkateWeapon.Spikes ? "SPIKES"
+            : item == (int)SkateWeapon.Fireball ? "FIREBALL" : item == (int)SkateWeapon.Shield ? "SHIELD" : "ITEM";
         public readonly NetworkVariable<bool> Downed = new NetworkVariable<bool>();
         public readonly NetworkVariable<bool> Finished = new NetworkVariable<bool>();
         public readonly NetworkVariable<bool> InputPaused = new NetworkVariable<bool>();
@@ -61,6 +67,9 @@ namespace HitBoss.Multiplayer.Skate
         public float SlideSpeed => CanAct && Now < SlideUntil.Value ? SlideSpeedBonus : 0f;
         public float DraftSpeed => CanAct && Drafting.Value ? 3f : 0f;
         public bool IsChargingThrow => localChargeStart >= 0;
+        public bool IsAimingWeapon => IsChargingThrow && CanAct && !Player.IsPaused;
+        public bool HasAimedWeapon => Item.Value == (int)SkateWeapon.Bomb || Item.Value == (int)SkateWeapon.Fireball;
+        public SkateCombat AimTarget { get; private set; }
         public float ThrowCharge => Mathf.Clamp01((Time.unscaledTime - localChargeStart) / FullThrowChargeSeconds);
         SkatePlayerSettings tuning;
         RagdollController ragdoll;
@@ -102,6 +111,7 @@ namespace HitBoss.Multiplayer.Skate
             CoinsEarned.OnValueChanged += CoinsChanged;
             ApplyState();
             SkateCombatEffects.AttachGroundTrail(Player.movement.transform, NetworkObjectId, Player.IsBot.Value);
+            gameObject.AddComponent<SkateShieldVisual>().Bind(this, rules.shieldVisual);
         }
         public override void OnNetworkDespawn()
         {
@@ -149,6 +159,7 @@ namespace HitBoss.Multiplayer.Skate
             if (!CanAct)
             {
                 localChargeStart = -1f;
+                AimTarget = null;
                 localReleasePending = false;
                 serverChargeStart = -1;
                 serverBoostHeld = false;
@@ -231,15 +242,12 @@ namespace HitBoss.Multiplayer.Skate
                 if (Mouse.current.leftButton.wasPressedThisFrame) RequestAttackRpc(0);
                 if (Mouse.current.middleButton.wasPressedThisFrame && ItemCount.Value > 0)
                 {
-                    if (Item.Value == 1) localChargeStart = Time.unscaledTime;
+                    if (HasAimedWeapon) localChargeStart = Time.unscaledTime;
                     ThrowButtonRpc(true, Vector3.zero);
                 }
-                if (Mouse.current.middleButton.wasReleasedThisFrame && IsChargingThrow)
-                {
-                    // Release after the camera applies this frame's mouse movement.
-                    localReleasePending = true;
-                }
             }
+            if (IsOwner && !Player.IsBot.Value && !Application.isMobilePlatform && Mouse.current != null &&
+                Mouse.current.middleButton.wasReleasedThisFrame && IsChargingThrow) localReleasePending = true;
             if (!IsServer || Finished.Value || HasFinishedRace || !Started) return;
             if (mineSequence)
             {
@@ -278,10 +286,19 @@ namespace HitBoss.Multiplayer.Skate
         }
         public void MobileSlide()
         {if(IsSpawned&&IsOwner&&!Player.IsBot.Value&&CanAct&&!Player.IsPaused)RequestAttackRpc(0);}
+        void OnApplicationFocus(bool focused)
+        {
+            if (focused || !IsSpawned || !IsOwner || Player.IsBot.Value) return;
+            localChargeStart = -1f; localReleasePending = false; AimTarget = null;
+            CancelWeaponAimRpc();
+            HoldBoostRpc(false);
+        }
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
+        void CancelWeaponAimRpc() { serverChargeStart = -1; }
         public void MobileItem(bool held)
         {
             if(!IsSpawned||!IsOwner||Player.IsBot.Value)return;
-            if(held){if(!CanAct||Player.IsPaused||ItemCount.Value<=0)return;if(Item.Value==1)localChargeStart=Time.unscaledTime;ThrowButtonRpc(true,Vector3.zero);}
+            if(held){if(!CanAct||Player.IsPaused||ItemCount.Value<=0)return;if(HasAimedWeapon)localChargeStart=Time.unscaledTime;ThrowButtonRpc(true,Vector3.zero);}
             else if(IsChargingThrow)localReleasePending=true;
         }
         void LateUpdate()
@@ -292,6 +309,7 @@ namespace HitBoss.Multiplayer.Skate
                 if (IsSpawned && CanAct && IsOwner && !Player.IsBot.Value && !Player.IsPaused)
                     ThrowButtonRpc(false, GrenadeAimDirection());
                 localChargeStart = -1f;
+                AimTarget = null;
             }
             if (!IsSpawned || !Active || !IsServer || !body.isKinematic) return;
             double elapsed = Now - lastMotionSample;
@@ -334,11 +352,11 @@ namespace HitBoss.Multiplayer.Skate
             }
             if (pressed)
             {
-                if (Item.Value == 2 || Item.Value == (int)SkateWeapon.Spikes) AttackOnServer(2);
-                else if (Item.Value == 1) serverChargeStart = Now;
+                if (!HasAimedWeapon) AttackOnServer(2);
+                else serverChargeStart = Now;
                 return;
             }
-            if (serverChargeStart < 0 || Item.Value != 1) return;
+            if (serverChargeStart < 0 || !HasAimedWeapon) return;
             float charge = Mathf.Clamp01((float)(Now - serverChargeStart) / FullThrowChargeSeconds);
             serverChargeStart = -1;
             AttackOnServer(2, charge, aim);
@@ -348,8 +366,9 @@ namespace HitBoss.Multiplayer.Skate
         {
             if (!IsServer || !CanAct || Now < nextAttack || (action != 0 && action != 2)) return false;
             if (mineSequence || hitPending || action == 2 && ItemCount.Value <= 0) return false;
-            if (action == 2 && (Item.Value < (int)SkateWeapon.Bomb || Item.Value > (int)SkateWeapon.Spikes)) return false;
-            if (action == 0 && (Now < SlideReadyAt.Value || !Player.Skating.Value || !Player.movement.SampleSkateSurface(out _))) return false;
+            if (action == 2 && (Item.Value < (int)SkateWeapon.Bomb || Item.Value > (int)SkateWeapon.Shield)) return false;
+            if (action == 0 && (Now < StartsAt.Value + OpeningSlideSeconds || Now < SlideReadyAt.Value ||
+                !Player.Skating.Value || !Player.movement.SampleSkateSurface(out _))) return false;
             if (action == 0) SlideReadyAt.Value = Now + tuning.slideCooldown;
             AttackCooldownSeconds.Value = Mathf.Max(.65f, Player.movement.attackDuration);
             nextAttack = Now + AttackCooldownSeconds.Value;
@@ -434,12 +453,14 @@ namespace HitBoss.Multiplayer.Skate
             ReserveBoosting.Value = false;
             SlideUntil.Value = 0;
             Downed.Value = true;
-            KnockbackRpc(origin, force, lift, velocity, angularVelocity);
+            KnockbackRpc(origin, force, lift, velocity, angularVelocity, (byte)(fellOff ? 2 : Health.Value == 0 ? 1 : 0));
         }
         [Rpc(SendTo.Everyone)]
-        void KnockbackRpc(Vector3 origin, float force, float lift, Vector3 velocity, Vector3 angularVelocity)
+        void KnockbackRpc(Vector3 origin, float force, float lift, Vector3 velocity, Vector3 angularVelocity, byte impactKind)
         {
             if (HasFinishedRace || Finished.Value) return;
+            SkateCombatEffects.SpawnPlayerImpact(Player.movement.transform.position + Vector3.up * .5f, impactKind);
+            if (IsOwner && !Player.IsBot.Value) rules.ShowFallFeedback(impactKind);
             // Ragdoll bone motion is presentation; health and recovery remain host-owned.
             bool alreadyRagdolled = ragdoll.IsRagdolled;
             if (!alreadyRagdolled) ragdoll.EnterRagdoll(999, true);
@@ -452,7 +473,7 @@ namespace HitBoss.Multiplayer.Skate
         {
             if (Health.Value == 0) Health.Value = MaxHealth;
             Downed.Value = false; ProtectedUntil.Value = Now + 1.75;
-            TeleportRpc(recoveryPosition, recoveryRotation);
+            TeleportRpc(recoveryPosition, recoveryRotation, true);
         }
         internal void RepositionStuckBot(Pose pose)
         {
@@ -460,13 +481,14 @@ namespace HitBoss.Multiplayer.Skate
             sampledVelocity = Vector3.zero;
             lastMotionPosition = pose.position;
             lastMotionSample = Now;
-            TeleportRpc(pose.position, pose.rotation);
+            TeleportRpc(pose.position, pose.rotation, false);
         }
         [Rpc(SendTo.Everyone)]
-        void TeleportRpc(Vector3 position, Quaternion rotation)
+        void TeleportRpc(Vector3 position, Quaternion rotation, bool recovering)
         {
             if (HasFinishedRace) return;
             if (ragdoll.IsRagdolled) ragdoll.PrepareForRespawn();
+            if (recovering) SkateCombatEffects.SpawnRecovery(position);
             body.isKinematic = !(IsOwner || Player.IsBot.Value && IsServer);
             if (!body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
             body.position = position; body.rotation = rotation;
@@ -488,18 +510,23 @@ namespace HitBoss.Multiplayer.Skate
             }
             if (ItemCount.Value > 0) return false;
             Item.Value = reward == MysteryBoxReward.Bomb ? (int)SkateWeapon.Bomb
-                : reward == MysteryBoxReward.Spikes ? (int)SkateWeapon.Spikes : (int)SkateWeapon.Mine;
+                : reward == MysteryBoxReward.Spikes ? (int)SkateWeapon.Spikes
+                : reward == MysteryBoxReward.Fireball ? (int)SkateWeapon.Fireball
+                : reward == MysteryBoxReward.Shield ? (int)SkateWeapon.Shield : (int)SkateWeapon.Mine;
             ItemCount.Value = Item.Value == (int)SkateWeapon.Mine ? 3 : 1; return true;
         }
         internal Vector3 GrenadeAimDirection()
         {
-            var camera = Player.playerCamera;
-            return camera != null ? camera.transform.forward : Player.movement.transform.forward;
+            var aim = SkateWeaponAim.Resolve(this, out var target);
+            AimTarget = target;
+            return aim;
         }
 
         bool UseItemOnServer(float charge, Vector3 aim)
         {
-            if (ItemCount.Value <= 0 || !rules.SpawnWeapon(this, (SkateWeapon)Item.Value, charge, aim)) return false;
+            if (ItemCount.Value <= 0) return false;
+            if (Item.Value == (int)SkateWeapon.Shield) ShieldUntil.Value = Now + tuning.shieldSeconds;
+            else if (!rules.SpawnWeapon(this, (SkateWeapon)Item.Value, charge, aim)) return false;
             if (--ItemCount.Value <= 0) Item.Value = 0;
             return true;
         }
@@ -509,10 +536,11 @@ namespace HitBoss.Multiplayer.Skate
             Vector3 delta = target.Position - Position;
             float distance = delta.magnitude;
             float ahead = Vector3.Dot(Player.movement.transform.forward, delta.normalized);
+            if (Item.Value == (int)SkateWeapon.Shield && distance < 14f && !Shielded) return AttackOnServer(2);
             if (!ClearPath(Position, target.Position)) return false;
             if ((Item.Value == 2 || Item.Value == (int)SkateWeapon.Spikes) && distance > 2.5f && distance < 11f && ahead < -.2f) return AttackOnServer(2);
             if (ahead < .35f) return false;
-            if (Item.Value == 1 && distance > 5f && distance < 18f)
+            if (HasAimedWeapon && distance > 5f && distance < (Item.Value == (int)SkateWeapon.Fireball ? 40f : 18f))
                 return AttackOnServer(2, .35f, (delta.normalized + Vector3.up * .18f).normalized);
             return distance > 2f && distance < 5.5f && Now >= SlideReadyAt.Value && AttackOnServer(0);
         }

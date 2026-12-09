@@ -6,13 +6,35 @@ namespace HitBoss.Multiplayer
     {
         public PlayerController movement;
         public PlayerCustomizationManager.CategoryData head, body, bag, skates;
+        GameObject[] equippedSkates;
+        NetworkPlayer networkPlayer;
         public void Apply(NetworkLoadout value)
         {
             if (!value.initialized) return;
             ApplyCategory(head, value.head); ApplyCategory(body, value.body); ApplyCategory(bag, value.bag);
-            var selected = ApplyCategory(skates, value.skates);
+            int skateIndex = value.skates;
+            if (skates?.items != null && (skateIndex < 0 || skateIndex >= skates.items.Length))
+            {
+                skateIndex = System.Array.FindIndex(skates.items, item => item != null && item.equippedByDefault);
+                if (skateIndex < 0 && skates.items.Length > 0) skateIndex = 0;
+            }
+            var selected = ApplyCategory(skates, skateIndex);
+            equippedSkates = selected;
             movement.SetCustomizationSkatePreview(null, false);
             movement.SetEquippedSkate(selected);
+        }
+        void Start()
+        {
+            networkPlayer = GetComponent<NetworkPlayer>();
+            if (networkPlayer != null && networkPlayer.IsSpawned) Apply(networkPlayer.Loadout.Value);
+        }
+        void LateUpdate()
+        {
+            if (networkPlayer == null || !networkPlayer.IsSpawned || !movement.IsSkateMode || equippedSkates == null) return;
+            var combat = GetComponent<Skate.SkateCombat>();
+            if (combat != null && (combat.HasFinishedRace || combat.Finished.Value)) return;
+            foreach (var item in equippedSkates)
+                if (item != null && !item.activeInHierarchy) { movement.SetEquippedSkate(equippedSkates); break; }
         }
         public NetworkLoadout RandomLoadout()
         {

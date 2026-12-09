@@ -15,10 +15,12 @@ namespace HitBoss.Multiplayer.Skate
 
         [UnityEngine.Serialization.FormerlySerializedAs("bombPickup")]
         public SkateNetworkItem itemBox;
-        public SkateNetworkItem bomb, mine, spikes;
+        public SkateNetworkItem bomb, mine, spikes, fireball;
+        public GameObject shieldVisual;
         [Header("Race visuals (also preserve shaders in builds)")]
         public Material markerMaterial, effectsMaterial, trailMaterial;
         public RaceUITheme uiTheme;
+        public SkateVfxSettings combatVfx;
         public AudioClip pickupSound;
         public float respawnDelay = .75f;
         [Min(1f)] public float baseSkateSpeed = 19f;
@@ -56,6 +58,9 @@ namespace HitBoss.Multiplayer.Skate
         TMPro.TMP_Text boostLabel;
         TMPro.TMP_Text killNotice;
         float killNoticeUntil;
+        [Min(1f)] public float killComboWindow = 5f;
+        int killCombo;
+        float lastComboKill = -100f;
         readonly List<SkateBoostPad> boostPads = new List<SkateBoostPad>();
         readonly Dictionary<SkateCombat, Racer> racers = new Dictionary<SkateCombat, Racer>();
         Collider raceSurface;
@@ -75,6 +80,7 @@ namespace HitBoss.Multiplayer.Skate
         void Awake()
         {
             SkateCombatEffects.ConfigureMaterials(effectsMaterial, trailMaterial,pickupSound);
+            SkateCombatEffects.ConfigureVfx(combatVfx);
             var arena = FindObjectsByType<MapArenaSetup>(FindObjectsInactive.Include, FindObjectsSortMode.None)
                 .FirstOrDefault(setup => setup.gameObject.activeInHierarchy);
             raceArena = arena;
@@ -260,9 +266,17 @@ namespace HitBoss.Multiplayer.Skate
         public void ShowKillReward(int kills, int coins)
         {
             if (killNotice == null) return;
-            killNotice.text = (kills == 1 ? "KILL!" : kills + " KILLS!") + "  +" + coins + " COINS";
-            killNoticeUntil = Time.unscaledTime + 2.5f;
-            killNotice.gameObject.SetActive(true);
+            killCombo = (Time.unscaledTime - lastComboKill <= killComboWindow ? killCombo : 0) + Mathf.Max(1, kills);
+            lastComboKill = Time.unscaledTime;
+            string title = killCombo == 1 ? "KILL!" : killCombo == 2 ? "DOUBLE KILL!" :
+                killCombo == 3 ? "TRIPLE KILL!" : "MULTI KILL!  x" + killCombo;
+            feedback?.ShowKillCombo(title, coins, killCombo);
+            killNoticeUntil = Time.unscaledTime + 2.8f;
+        }
+        public void ShowFallFeedback(byte kind)
+        {
+            killCombo = 0; lastComboKill = -100f;
+            feedback?.ShowFall(kind);
         }
         void BuildBoostMeter(Transform canvas)
         {
@@ -351,8 +365,8 @@ namespace HitBoss.Multiplayer.Skate
             {
                 player.playerCamera.FollowRaceSkater(player.movement);
                 player.movement.cameraTransform = player.playerCamera.transform;
-                player.playerCamera.gameObject.AddComponent<SkateSpeedWind>();
-                player.playerCamera.gameObject.AddComponent<SkateGrenadeAim>();
+                if (player.playerCamera.GetComponent<SkateSpeedWind>() == null) player.playerCamera.gameObject.AddComponent<SkateSpeedWind>();
+                if (player.playerCamera.GetComponent<SkateGrenadeAim>() == null) player.playerCamera.gameObject.AddComponent<SkateGrenadeAim>();
             }
         }
         public override void BeginServerMatch()
@@ -753,7 +767,8 @@ namespace HitBoss.Multiplayer.Skate
         public bool SpawnWeapon(SkateCombat owner, SkateWeapon weapon, float charge, Vector3 aim)
         {
             bool isBomb = weapon == SkateWeapon.Bomb;
-            var prefab = isBomb ? bomb : weapon == SkateWeapon.Mine ? mine : weapon == SkateWeapon.Spikes ? spikes : null;
+            bool isFireball = weapon == SkateWeapon.Fireball;
+            var prefab = isBomb ? bomb : isFireball ? fireball : weapon == SkateWeapon.Mine ? mine : weapon == SkateWeapon.Spikes ? spikes : null;
             if (!NetworkManager.Singleton.IsServer || !Running || prefab == null) return false;
             var inventory = owner.Player.movement.GetComponent<SkatePlayerSettings>();
             if (inventory == null) return false;
@@ -763,6 +778,8 @@ namespace HitBoss.Multiplayer.Skate
             var rotation = Quaternion.LookRotation(forward);
             if (isBomb)
                 SkateGrenadeLaunch.Calculate(owner, inventory, charge, aim, out position, out velocity);
+            else if (isFireball)
+                SkateWeaponAim.FireballLaunch(owner, aim, out position, out velocity);
             else
             {
                 bool placed = false;
@@ -788,7 +805,7 @@ namespace HitBoss.Multiplayer.Skate
             }
             var item = Instantiate(prefab, position, rotation);
             item.SetAttacker(owner); item.NetworkObject.Spawn(true);
-            if (isBomb && item.TryGetComponent<Rigidbody>(out var projectile))
+            if ((isBomb || isFireball) && item.TryGetComponent<Rigidbody>(out var projectile))
                 projectile.linearVelocity = velocity;
             return true;
         }

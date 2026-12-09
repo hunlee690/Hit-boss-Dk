@@ -133,14 +133,15 @@ public class PlayerController : MonoBehaviour
             if (throwLayer >= 0) animator.SetLayerWeight(throwLayer, 0f);
         }
 
-        SetSkateMode(startInSkateMode);
+        var online = GetComponentInParent<HitBoss.Multiplayer.NetworkPlayer>();
+        SetSkateMode(startInSkateMode || online != null && online.IsSpawned);
     }
 
     void Update()
     {
         if (Keyboard.current != null)
         {
-            if (Keyboard.current.nKey.wasPressedThisFrame)
+            if (Keyboard.current.nKey.wasPressedThisFrame && GetComponentInParent<HitBoss.Multiplayer.NetworkPlayer>() == null)
                 SetSkateMode(!skateMode);
 
             if (Keyboard.current.spaceKey.wasPressedThisFrame && grounded && !jumping)
@@ -403,14 +404,12 @@ public class PlayerController : MonoBehaviour
         bool showPreview = customizationSkatePreview && HasSkateObjects(previewSkateObjects);
         bool showEquipped = skateMode && HasSkateObjects(equippedSkateObjects);
 
-        if (skateMesh != null)
-            skateMesh.SetActive(showPreview || showEquipped);
-
         SetSkateObjects(equippedSkateObjects, false);
         SetSkateObjects(previewSkateObjects, false);
 
         if (showPreview) SetSkateObjects(previewSkateObjects, true);
         else if (showEquipped) SetSkateObjects(equippedSkateObjects, true);
+        else if (skateMesh != null) skateMesh.SetActive(false);
 
         ApplySkateHeight(showPreview || showEquipped);
     }
@@ -421,7 +420,20 @@ public class PlayerController : MonoBehaviour
 
         foreach (GameObject obj in objects)
             if (obj != null)
+            {
                 obj.SetActive(active);
+                if (active)
+                {
+                    // A selected mesh can sit inside an inactive imported container.
+                    for (var parent = obj.transform.parent; parent != null && parent != transform; parent = parent.parent)
+                        if (!parent.gameObject.activeSelf) parent.gameObject.SetActive(true);
+                    foreach (var renderer in obj.GetComponentsInChildren<Renderer>(true))
+                    {
+                        renderer.enabled = true;
+                        renderer.forceRenderingOff = false;
+                    }
+                }
+            }
     }
 
     bool HasSkateObjects(GameObject[] objects)

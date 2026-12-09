@@ -3,13 +3,50 @@ using UnityEngine.Rendering;
 
 namespace HitBoss.Multiplayer.Skate
 {
-    // Lightweight procedural effects keep combat readable without requiring
-    // artists to assign extra prefabs to every network item.
+    // Shared local presentation for host-approved combat events.
     public static class SkateCombatEffects
     {
         static Material particleMaterial;
         static Material trailMaterial;
         static AudioClip pickupSound;
+        static SkateVfxSettings vfx;
+
+        public static void ConfigureVfx(SkateVfxSettings settings) => vfx = settings;
+
+        static bool SpawnImported(SkateVfxSettings.Effect definition, Vector3 position)
+        {
+            if (definition == null || definition.prefab == null) return false;
+            var effect = Object.Instantiate(definition.prefab, position, Quaternion.identity);
+            effect.transform.localScale *= definition.scale;
+            foreach (var particles in effect.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                particles.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = particles.main;
+                main.loop = false;
+                main.stopAction = ParticleSystemStopAction.None;
+                main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+                main.maxParticles = Mathf.Min(main.maxParticles, 128);
+                if (particles.gameObject.activeInHierarchy) particles.Play(false);
+            }
+            foreach (var light in effect.GetComponentsInChildren<Light>(true)) light.enabled = false;
+            Object.Destroy(effect, Mathf.Max(.1f, definition.lifetime));
+            return true;
+        }
+
+        public static void SpawnPlayerImpact(Vector3 position, byte kind)
+        {
+            if (!AllowEffect(position, 55f)) return;
+            var definition = vfx == null ? null : kind == 1 ? vfx.knockout : kind == 2 ? vfx.fall : vfx.hit;
+            if (SpawnImported(definition, position)) return;
+            var particles = CreateParticles(kind == 1 ? "Knockout impact" : kind == 2 ? "Fall impact" : "Hit impact", position,
+                new Color(1f, .8f, .25f, 1), Color.clear, 8, 2f, .1f, .4f, .2f);
+            RestartBurst(particles, 8);
+        }
+
+        public static void SpawnRecovery(Vector3 position)
+        {
+            if (AllowEffect(position, 45f)) SpawnImported(vfx != null ? vfx.recovery : null, position);
+        }
 
         public static void ConfigureMaterials(Material particles, Material trails, AudioClip pickup=null)
         {
@@ -21,6 +58,8 @@ namespace HitBoss.Multiplayer.Skate
         public static void SpawnPickupPop(Vector3 position)
         {
             if(!AllowEffect(position,45f))return;
+            if(pickupSound!=null)AudioSource.PlayClipAtPoint(pickupSound,position,.28f);
+            if(SpawnImported(vfx != null ? vfx.pickup : null, position)) return;
             var pop=CreateParticles("Mystery box pickup pop",position,new Color(.3f,.9f,1f,1f),new Color(.8f,.35f,1f,0),16,3.8f,.12f,.5f,.25f);
             var shape=pop.shape;shape.shapeType=ParticleSystemShapeType.Sphere;shape.radius=.4f;
             var main=pop.main;main.startColor=new ParticleSystem.MinMaxGradient(new Color(.3f,.9f,1f),new Color(1f,.8f,.18f));
@@ -28,7 +67,6 @@ namespace HitBoss.Multiplayer.Skate
             var ring=CreateParticles("Pickup sparkle ring",position,new Color(1f,.9f,.4f,1),Color.clear,12,2f,.07f,.32f,0);
             var ringShape=ring.shape;ringShape.shapeType=ParticleSystemShapeType.Circle;ringShape.radius=.5f;
             ring.transform.rotation=Quaternion.Euler(90,0,0);RestartBurst(ring,12);
-            if(pickupSound!=null)AudioSource.PlayClipAtPoint(pickupSound,position,.28f);
         }
 
         static int budgetFrame, effectsThisFrame;
@@ -42,6 +80,8 @@ namespace HitBoss.Multiplayer.Skate
         }
         static bool AllowEffect(Vector3 position,float distance)
         {
+            if (Unity.Netcode.NetworkManager.Singleton != null &&
+                Unity.Netcode.NetworkManager.Singleton.IsServer && !Unity.Netcode.NetworkManager.Singleton.IsClient) return false;
             if(!Nearby(position,distance))return false;
             if(budgetFrame!=Time.frameCount){budgetFrame=Time.frameCount;effectsThisFrame=0;}
             return ++effectsThisFrame<=6;
@@ -51,14 +91,17 @@ namespace HitBoss.Multiplayer.Skate
             if(skater==null || !AllowEffect(skater.position,45f))return;
             var green = new Color(.62f, 1f, .15f, .95f);
             var gold = new Color(1f, .9f, .25f, 0f);
-            var burst = CreateParticles("Boost flash", skater.position - skater.forward * .45f,
-                green, gold, 12, 6f, .1f, .5f, 0f);
-            var shape = burst.shape;
-            shape.shapeType = ParticleSystemShapeType.Cone;
-            shape.angle = 24f;
-            shape.radius = .35f;
-            burst.transform.rotation = Quaternion.LookRotation(-skater.forward);
-            RestartBurst(burst, 12);
+            if (!SpawnImported(vfx != null ? vfx.boost : null, skater.position - skater.forward * .45f))
+            {
+                var burst = CreateParticles("Boost flash", skater.position - skater.forward * .45f,
+                    green, gold, 12, 6f, .1f, .5f, 0f);
+                var shape = burst.shape;
+                shape.shapeType = ParticleSystemShapeType.Cone;
+                shape.angle = 24f;
+                shape.radius = .35f;
+                burst.transform.rotation = Quaternion.LookRotation(-skater.forward);
+                RestartBurst(burst, 12);
+            }
 
             for (int side = -1; side <= 1; side += 2)
             {
@@ -74,6 +117,11 @@ namespace HitBoss.Multiplayer.Skate
         {
             if (fighter == null || !AllowEffect(fighter.position,40f)) return;
             Vector3 position = fighter.position + Vector3.up * .35f + fighter.forward * 1.15f;
+            if (SpawnImported(vfx != null ? vfx.slide : null, position))
+            {
+                SpawnSlideTrail(fighter);
+                return;
+            }
             Color primary = new Color(.15f, .8f, 1f, .9f);
             Color secondary = new Color(.75f, 1f, 1f, .1f);
 
@@ -100,6 +148,11 @@ namespace HitBoss.Multiplayer.Skate
         public static void SpawnExplosion(Vector3 position, bool mine)
         {
             if(!AllowEffect(position,70f))return;
+            if (SpawnImported(vfx != null ? (mine ? vfx.mineBlast : vfx.bombBlast) : null, position + Vector3.up * .2f))
+            {
+                SpawnBlastSmoke(position, mine);
+                return;
+            }
             Color hot = mine
                 ? new Color(1f, .28f, .04f, 1f)
                 : new Color(1f, .65f, .08f, 1f);
@@ -135,6 +188,11 @@ namespace HitBoss.Multiplayer.Skate
             sparkShape.radius = .08f;
             RestartBurst(sparks, mine ? 12 : 16);
 
+            SpawnBlastSmoke(position, mine);
+        }
+
+        static void SpawnBlastSmoke(Vector3 position, bool mine)
+        {
             ParticleSystem smoke = CreateParticles(
                 "Blast Smoke",
                 position + Vector3.up * .35f,

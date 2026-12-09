@@ -8,7 +8,9 @@ namespace HitBoss.Multiplayer.Skate
         public GameObject controlsRoot, actionsRoot;
         public UnityEngine.UI.Image itemImage;
         public TMPro.TMP_Text itemCount, itemName;
-        public Sprite bomb, mine, spikes, empty;
+        public Sprite bomb, mine, spikes, fireball, shield, empty;
+        public UnityEngine.UI.Image aimReticle;
+        public TMPro.TMP_Text aimTargetName;
         public bool previewInEditor=true;
         public static MobileRaceControls Instance {get;private set;}
         public static bool Left,Right,Brake,Boost;
@@ -31,10 +33,13 @@ namespace HitBoss.Multiplayer.Skate
             if(local!=null)
             {
                 bool hasItem=local.ItemCount.Value>0;
-                Sprite icon=local.Item.Value==(int)SkateWeapon.Bomb?bomb:local.Item.Value==(int)SkateWeapon.Mine?mine:local.Item.Value==(int)SkateWeapon.Spikes?spikes:null;
+                Sprite icon=local.Item.Value==(int)SkateWeapon.Bomb?bomb:local.Item.Value==(int)SkateWeapon.Mine?mine:local.Item.Value==(int)SkateWeapon.Spikes?spikes:local.Item.Value==(int)SkateWeapon.Fireball?fireball:local.Item.Value==(int)SkateWeapon.Shield?shield:null;
                 if(itemImage!=null)itemImage.sprite=hasItem&&icon!=null?icon:empty;
-                if(itemName!=null){itemName.text=hasItem&&icon==null?SkateCombat.ItemName(local.Item.Value):"";itemName.gameObject.SetActive(hasItem&&icon==null);}
+                if(itemName!=null){bool shieldTimer=!hasItem&&local.Shielded;itemName.text=shieldTimer?"SHIELD\n"+Mathf.CeilToInt(local.ShieldRemaining)+"s":hasItem&&icon==null?SkateCombat.ItemName(local.Item.Value):"";itemName.gameObject.SetActive(shieldTimer||hasItem&&icon==null);}
             }
+            bool aiming=local!=null&&local.IsAimingWeapon;
+            if(aimReticle!=null){aimReticle.gameObject.SetActive(aiming);aimReticle.color=local!=null&&local.AimTarget!=null?new Color(1f,.65f,.1f):Color.white;}
+            if(aimTargetName!=null){aimTargetName.gameObject.SetActive(aiming);aimTargetName.text=aiming&&local.AimTarget!=null?local.AimTarget.Player.Username.Value.ToString():aiming?"HOLD TO AIM • RELEASE TO FIRE":"";}
             if(itemCount!=null&&local!=null)itemCount.text=local.ItemCount.Value>1?local.ItemCount.Value.ToString():"";
         }
         public void Press(MobileRaceButton.Action action,bool held)
