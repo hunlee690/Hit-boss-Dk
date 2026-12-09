@@ -98,7 +98,7 @@ namespace HitBoss.Multiplayer.Skate
             Picture("Trophy laurel left",parent,theme.leftLaurels[0],new Vector2(.41f,1.01f),new Vector2(.465f,1.10f));
             Picture("Trophy laurel right",parent,theme.rightLaurels[0],new Vector2(.535f,1.01f),new Vector2(.59f,1.10f));
             statistics[0]=Stat("Race time",parent,.14f,theme.timeIcon,theme.timeWord);
-            statistics[1]=Stat("Kills",parent,.39f,theme.punch,theme.killsWord);
+            statistics[1]=Stat("Kills",parent,.39f,theme.killsIcon,theme.killsWord);
             statistics[2]=Stat("Coins",parent,.64f,theme.coinIcon,theme.coinsWord);
             for(int i=0;i<3;i++)
             {

@@ -4,7 +4,7 @@ Matter opens private rooms: create a room, invite friends or share the code, cho
 
 ## Skate mode
 
-Left mouse: slide. Right mouse: punch. Middle mouse: throw a bomb or place a mine. Pickups restore stamina or supply items. The host checks attack range, walls, cooldowns, stamina, damage, deaths, respawns, inventory, and scores. Bots chase and attack opponents. Health, stamina, kills/deaths, time, and final standings appear in the existing HUD. Kills and deaths update the owning human's profile; bots never write profile progress.
+Left mouse: slide. Middle mouse: throw a bomb or place mines. Items and slide are available to humans and bots; the host checks attack range, walls, cooldowns, damage, knockdowns, inventory, and scores. Kills and deaths update the owning human's profile; bots never write profile progress.
 
 Esc opens pause in every mode. Online pause blocks your input while the match continues. Offline pause freezes the game. Resume restores the selected controller; Leave returns to the menu.
 
@@ -20,10 +20,10 @@ Other modes retain their movement preview and existing offline gameplay. Only sk
 - UI: room menu and player rows.
 - multiplayer prefabs / multiplayer modes: configured assets.
 
-Add a mode by creating a MultiplayerMode asset and a NetworkModeRules prefab, adding its scene to Build Settings, then adding the definition to the Multiplayer Manager. Existing room and invitation code can be reused. Use the same updated build on every device (room protocol 3).
+Add a mode by creating a MultiplayerMode asset and a NetworkModeRules prefab, adding its scene to Build Settings, then adding the definition to the Multiplayer Manager. Existing room and invitation code can be reused. Use the same updated build on every device (room protocol 16).
 
 ## Verification
 
-Play-mode host checks passed for punch damage and cooldowns, one-time kill/death scoring, respawn, stamina/bomb pickups, throwing, mine damage and owner exclusion, slide knockdown/recovery, bomb explosion scoring, results, online pause, and offline pause/resume/leave in all three modes. No runtime warnings or errors appeared in these checks. Temporary setup/build/test scripts were removed after wiring the assets.
+Punching has been removed from player input, bot decisions, server attacks, controls, settings, and animation. The former attack action value 1 is rejected; slide and item action values remain unchanged. Room protocol 16 separates the updated network state from older builds.
 
 Cloud discovery and a second account joining a room were checked previously. Combat between two separate game clients still needs a two-device test. Create a private skate room, join its code on the second device, ready/start, and confirm attacks, health, respawns, standings, and leaving on both screens.

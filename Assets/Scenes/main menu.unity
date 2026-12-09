@@ -34264,6 +34264,27 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: cb240712fe66ff14a9c6dc4bc476f5b8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::HitBoss.UI.PhoneSafeArea
+  safeControls:
+  - {fileID: 68155551}
+  - {fileID: 932532458}
+  - {fileID: 1028544847}
+  - {fileID: 837283627}
+  - {fileID: 1444817627}
+  - {fileID: 1727534118}
+  - {fileID: 1830496837}
+  - {fileID: 787789479}
+  - {fileID: 1288264641}
+  - {fileID: 1690745391}
+  - {fileID: 1582912808}
+  - {fileID: 63021163}
+  - {fileID: 790088272}
+  - {fileID: 515068744}
+  - {fileID: 2012441735}
+  - {fileID: 1616098531}
+  - {fileID: 1682346509}
+  - {fileID: 1529360387}
+  - {fileID: 660167534}
+  - {fileID: 1739141024}
 --- !u!1 &1668979101
 GameObject:
   m_ObjectHideFlags: 0

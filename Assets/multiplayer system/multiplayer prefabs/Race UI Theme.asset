@@ -34,7 +34,7 @@ MonoBehaviour:
   boostIcon: {fileID: 21300000, guid: 3e243789bc09f2d49914199b77c28227, type: 3}
   boostEmpty: {fileID: 21300000, guid: 63a2095f065dd014cbaed99ba3face19, type: 3}
   itemEmpty: {fileID: 21300000, guid: dad0c79cf249ea94d9007a0ef7890bd9, type: 3}
-  punch: {fileID: 21300000, guid: e4c2e076594000843816b21c70b809a6, type: 3}
+  killsIcon: {fileID: 21300000, guid: e4c2e076594000843816b21c70b809a6, type: 3}
   digits:
   - {fileID: 21300000, guid: 20c02a13ef48c194ea4bd44995c62d1c, type: 3}
   - {fileID: 21300000, guid: b1605bd4b3971754ea02d2d8a307ee12, type: 3}

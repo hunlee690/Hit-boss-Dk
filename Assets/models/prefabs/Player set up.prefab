@@ -613,19 +613,14 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::HitBoss.Multiplayer.Skate.SkatePlayerSettings
   maxHealth: 3
   slideDamage: 1
-  punchDamage: 3
   slideRagdollTime: 0.8
   slideForce: 2.5
   slideUpwardForce: 0.2
-  punchRagdollTime: 1
-  punchForce: 4.5
-  punchUpwardForce: 0.5
   throwPoint: {fileID: 8995875451892025098}
   bombForwardSpeed: 12
   bombUpwardSpeed: 4
   minePlaceDistance: 1
   slideCooldown: 2.2
-  punchCooldown: 1
 --- !u!1 &949138785799318529
 GameObject:
   m_ObjectHideFlags: 0
@@ -1475,7 +1470,6 @@ Transform:
   - {fileID: 8672539547213805273}
   - {fileID: 8745527842681564719}
   - {fileID: 8600875522570645274}
-  - {fileID: 5746987259072218653}
   - {fileID: 6308043684885083975}
   - {fileID: 8995875451892025098}
   m_Father: {fileID: 5326144906264281960}
@@ -1570,37 +1564,6 @@ Transform:
   - {fileID: 8546437846032972735}
   m_Father: {fileID: 7860914450951781309}
   m_LocalEulerAnglesHint: {x: -89.98021, y: 0, z: 0}
---- !u!1 &2784165254074707631
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 5746987259072218653}
-  m_Layer: 0
-  m_Name: PunchHitPoint
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &5746987259072218653
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2784165254074707631}
-  serializedVersion: 2
-  m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
-  m_Father: {fileID: 7860914450951781309}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &2811032630658427732
 GameObject:
   m_ObjectHideFlags: 0
