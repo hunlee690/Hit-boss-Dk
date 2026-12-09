@@ -28856,8 +28856,8 @@ AudioSource:
   serializedVersion: 4
   OutputAudioMixerGroup: {fileID: 0}
   m_audioClip: {fileID: 0}
-  m_Resource: {fileID: 8300000, guid: cf62a57e293efb943b9475434a18e8a7, type: 3}
-  m_PlayOnAwake: 1
+  m_Resource: {fileID: 8300000, guid: bd59c3cd3ae233041a6717bf1a1781a0, type: 3}
+  m_PlayOnAwake: 0
   m_Volume: 0.11
   m_Pitch: 1
   Loop: 1
@@ -62366,6 +62366,7 @@ MonoBehaviour:
   - {fileID: 1919029247}
   raceTrackHalfWidth: 16
   lapsToFinish: 3
+  raceAmbience: {fileID: 1006131988}
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

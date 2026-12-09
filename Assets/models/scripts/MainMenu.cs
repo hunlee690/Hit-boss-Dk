@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
@@ -29,8 +30,13 @@ public class MainMenu : MonoBehaviour
     public RoomMenuController roomMenuController;
     public Transform playerModel;
     public float rotateSpeed = .25f;
+    [SerializeField] AudioClip buttonClickSound;
 
     bool spinOpenedFromShop;
+    readonly HashSet<Button> soundButtons = new HashSet<Button>();
+    readonly List<Button> buttonBuffer = new List<Button>();
+    AudioSource buttonAudio;
+    float nextButtonScan;
 
     void Awake()
     {
@@ -76,6 +82,39 @@ public class MainMenu : MonoBehaviour
         SetupSettings();
 
         OpenMainMenu();
+    }
+
+    void LateUpdate()
+    {
+        if (buttonClickSound == null || Time.unscaledTime < nextButtonScan) return;
+        nextButtonScan = Time.unscaledTime + .25f;
+        soundButtons.RemoveWhere(button => button == null);
+        foreach (var root in gameObject.scene.GetRootGameObjects())
+        {
+            root.GetComponentsInChildren(true, buttonBuffer);
+            foreach (var button in buttonBuffer)
+            {
+                if (!soundButtons.Add(button)) continue;
+                button.onClick.AddListener(PlayButtonSound);
+            }
+        }
+    }
+
+    void PlayButtonSound()
+    {
+        if (buttonAudio == null)
+        {
+            buttonAudio = gameObject.AddComponent<AudioSource>();
+            buttonAudio.playOnAwake = false;
+            buttonAudio.spatialBlend = 0f;
+        }
+        buttonAudio.PlayOneShot(buttonClickSound, PlayerPrefs.GetFloat("settings.effects", 1f));
+    }
+
+    void OnDestroy()
+    {
+        foreach (var button in soundButtons)
+            if (button != null) button.onClick.RemoveListener(PlayButtonSound);
     }
 
     public void OpenMainMenu() => SetMenu(mainMenu);
