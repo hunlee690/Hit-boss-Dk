@@ -60,7 +60,18 @@ namespace HitBoss.Multiplayer.Skate
         public bool Active { get; private set; }
         public bool HasFinishedRace => FinishPlace.Value > 0;
         public bool Started => StartsAt.Value > 0 && Now >= StartsAt.Value;
-        public bool CanAct => Active && Started && Health.Value > 0 && !Downed.Value && !Finished.Value && !HasFinishedRace && !InputPaused.Value;
+        public bool CanAct => Active && Started && Health.Value > 0 && !Downed.Value && !Finished.Value && !HasFinishedRace &&
+            !InputPaused.Value && !RoundLocked.Value;
+        public readonly NetworkVariable<bool> RoundLocked = new NetworkVariable<bool>();
+        public readonly NetworkVariable<int> RoundTeam = new NetworkVariable<int>(-1);
+        public readonly NetworkVariable<int> RoundPlacement = new NetworkVariable<int>();
+        public readonly NetworkVariable<int> LastRoundPoints = new NetworkVariable<int>();
+        public readonly NetworkVariable<int> SeriesPoints = new NetworkVariable<int>();
+        public readonly NetworkVariable<int> RoundWins = new NetworkVariable<int>();
+        readonly NetworkVariable<int> roundStartKills = new NetworkVariable<int>();
+        readonly NetworkVariable<int> roundStartDeaths = new NetworkVariable<int>();
+        public int RoundKills => Kills.Value - roundStartKills.Value;
+        public int RoundDeaths => Deaths.Value - roundStartDeaths.Value;
         public Vector3 Position => Player.movement.transform.position;
         public int MaxHealth => tuning.maxHealth;
         public float BoostSpeed => CanAct && (Now < BoostUntil.Value || ReserveBoosting.Value) ? BoostSpeedBonus : 0f;
@@ -81,6 +92,8 @@ namespace HitBoss.Multiplayer.Skate
         double hitAt;
         bool hitPending;
         bool wasStarted, hidden;
+        readonly List<Renderer> hiddenRenderers = new List<Renderer>();
+        readonly List<Canvas> hiddenCanvases = new List<Canvas>();
         float localChargeStart = -1f;
         bool localReleasePending;
         bool localBoostHeld, serverBoostHeld, wasBoosting;
@@ -89,6 +102,8 @@ namespace HitBoss.Multiplayer.Skate
         Vector3 lastMotionPosition, sampledVelocity;
         Vector3 recoveryPosition;
         Quaternion recoveryRotation;
+        public Pose RoundSpawn { get; private set; }
+        Color normalNameColor = Color.white;
         SkateMatchRules rules;
         double Now => NetworkManager.ServerTime.Time;
 
@@ -106,10 +121,15 @@ namespace HitBoss.Multiplayer.Skate
             lastMotionSample = Now;
             if (IsServer) { Health.Value = MaxHealth; ProtectedUntil.Value = Now + 1.75; }
             Downed.OnValueChanged += StateChanged; Finished.OnValueChanged += StateChanged; InputPaused.OnValueChanged += StateChanged;
+            RoundLocked.OnValueChanged += StateChanged;
             FinishPlace.OnValueChanged += FinishPlaceChanged;
             Kills.OnValueChanged += KillsChanged; Deaths.OnValueChanged += DeathsChanged;
             CoinsEarned.OnValueChanged += CoinsChanged;
             ApplyState();
+            if (Player.participant != null && Player.participant.nameText != null)
+                normalNameColor = Player.participant.nameText.color;
+            RoundTeam.OnValueChanged += RoundTeamChanged;
+            RoundTeamChanged(-1, RoundTeam.Value);
             SkateCombatEffects.AttachGroundTrail(Player.movement.transform, NetworkObjectId, Player.IsBot.Value);
             gameObject.AddComponent<SkateShieldVisual>().Bind(this, rules.shieldVisual);
         }
@@ -118,6 +138,8 @@ namespace HitBoss.Multiplayer.Skate
             rules?.PlayerLeft(this);
             Players.Remove(this); Active = false;
             Downed.OnValueChanged -= StateChanged; Finished.OnValueChanged -= StateChanged; InputPaused.OnValueChanged -= StateChanged;
+            RoundLocked.OnValueChanged -= StateChanged;
+            RoundTeam.OnValueChanged -= RoundTeamChanged;
             FinishPlace.OnValueChanged -= FinishPlaceChanged;
             Kills.OnValueChanged -= KillsChanged; Deaths.OnValueChanged -= DeathsChanged;
             CoinsEarned.OnValueChanged -= CoinsChanged;
@@ -128,6 +150,12 @@ namespace HitBoss.Multiplayer.Skate
                 Player.movement.SkateDraftSpeed = 0f;
                 Player.movement.SkatePackSpeed = 0f;
             }
+        }
+        void RoundTeamChanged(int before, int team)
+        {
+            if (Player.participant == null || Player.participant.nameText == null) return;
+            Player.participant.nameText.color = team == 0 ? new Color(.26f,.72f,1) :
+                team == 1 ? new Color(1,.52f,.2f) : normalNameColor;
         }
         void KillsChanged(int oldValue, int value)
         {
@@ -178,10 +206,12 @@ namespace HitBoss.Multiplayer.Skate
                     if (!body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
                     body.isKinematic = true;
                     foreach (var collider in Player.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
-                    foreach (var renderer in Player.GetComponentsInChildren<Renderer>(true)) renderer.enabled = false;
+                    foreach (var renderer in Player.GetComponentsInChildren<Renderer>(true))
+                        if (renderer.enabled) { hiddenRenderers.Add(renderer); renderer.enabled = false; }
                     foreach (var physicsBody in Player.GetComponentsInChildren<Rigidbody>(true))
                         physicsBody.isKinematic = true;
-                    foreach (var canvas in Player.GetComponentsInChildren<Canvas>(true)) canvas.enabled = false;
+                    foreach (var canvas in Player.GetComponentsInChildren<Canvas>(true))
+                        if (canvas.enabled) { hiddenCanvases.Add(canvas); canvas.enabled = false; }
                     if (Player.movement.animator != null) Player.movement.animator.enabled = false;
                     var trail = Player.movement.GetComponent<SkateGroundTrail>();
                     if (trail != null) trail.enabled = false;
@@ -195,6 +225,7 @@ namespace HitBoss.Multiplayer.Skate
                 if (Finished.Value && IsOwner && !Player.IsBot.Value) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
                 return;
             }
+            RestoreRoundVisibility();
             if (Downed.Value && !ragdoll.IsRagdolled)
             {
                 ragdoll.EnterRagdoll(999, true);
@@ -209,6 +240,71 @@ namespace HitBoss.Multiplayer.Skate
             if (!CanAct && !body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
             Player.RefreshInput();
             if (Finished.Value && IsOwner && !Player.IsBot.Value) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
+        }
+        void RestoreRoundVisibility()
+        {
+            if (!hidden) return;
+            hidden = false;
+            foreach (var renderer in hiddenRenderers) if (renderer != null) renderer.enabled = true;
+            foreach (var canvas in hiddenCanvases) if (canvas != null) canvas.enabled = true;
+            hiddenRenderers.Clear(); hiddenCanvases.Clear();
+            if (Player.movement.animator != null) Player.movement.animator.enabled = true;
+            var capsule = Player.movement.GetComponent<CapsuleCollider>();
+            if (capsule != null) capsule.enabled = IsOwner || IsServer;
+            var trail = Player.movement.GetComponent<SkateGroundTrail>();
+            if (trail != null) trail.enabled = true;
+            if (Player.participant != null)
+            {
+                Player.participant.enabled = true;
+                if (Player.participant.nameText != null) Player.participant.nameText.enabled = true;
+            }
+        }
+
+        public void ResetForRound(Pose pose, double starts, bool walking)
+        {
+            if (!IsServer) return;
+            RoundSpawn = pose;
+            StartsAt.Value = starts;
+            FinishPlace.Value = RacePlace.Value = CompletedLaps.Value = 0;
+            FinishSeconds.Value = RaceClosesAt.Value = 0;
+            RoundPlacement.Value = LastRoundPoints.Value = 0;
+            roundStartKills.Value = Kills.Value;
+            roundStartDeaths.Value = Deaths.Value;
+            Downed.Value = false;
+            Finished.Value = false;
+            RoundLocked.Value = false;
+            Health.Value = MaxHealth;
+            Item.Value = ItemCount.Value = 0;
+            BoostReserve.Value = 0;
+            BoostUntil.Value = SlideUntil.Value = ShieldUntil.Value = 0;
+            ProtectedUntil.Value = starts + 1.75;
+            nextAttack = AttackReadyAt.Value = SlideReadyAt.Value = 0;
+            PackAssist.Value = 0; Drafting.Value = ReserveBoosting.Value = false;
+            hitPending = mineSequence = botBoostHeld = serverBoostHeld = false;
+            sampledVelocity = Vector3.zero;
+            lastMotionPosition = pose.position;
+            lastMotionSample = Now;
+            RoundSpawnRpc(pose.position, pose.rotation, walking);
+        }
+
+        [Rpc(SendTo.Everyone)]
+        void RoundSpawnRpc(Vector3 position, Quaternion rotation, bool walking)
+        {
+            if (!Active || Player == null) return;
+            RestoreRoundVisibility();
+            if (ragdoll.IsRagdolled) ragdoll.PrepareForRespawn();
+            Player.movement.StopImmediately();
+            Player.movement.SetSkateMode(!walking);
+            MoveToPose(position, rotation);
+            if (IsOwner && !Player.IsBot.Value && Player.playerCamera != null)
+                Player.playerCamera.FollowRaceSkater(Player.movement);
+        }
+
+        public void EliminateAt(int place)
+        {
+            if (!IsServer || HasFinishedRace) return;
+            RacePlace.Value = place;
+            FinishPlace.Value = Mathf.Max(1, place);
         }
         void Update()
         {
@@ -248,7 +344,7 @@ namespace HitBoss.Multiplayer.Skate
             }
             if (IsOwner && !Player.IsBot.Value && !Application.isMobilePlatform && Mouse.current != null &&
                 Mouse.current.middleButton.wasReleasedThisFrame && IsChargingThrow) localReleasePending = true;
-            if (!IsServer || Finished.Value || HasFinishedRace || !Started) return;
+            if (!IsServer || Finished.Value || HasFinishedRace || !Started || RoundLocked.Value) return;
             if (mineSequence)
             {
                 if (!CanAct || Now >= mineSequenceEndsAt || Item.Value != 2 || ItemCount.Value <= 0) mineSequence = false;
@@ -273,7 +369,7 @@ namespace HitBoss.Multiplayer.Skate
                 SlideHitOnServer();
             }
             if (Downed.Value && Now >= recoverAt) RecoverOnServer();
-            if (!Downed.Value && rules.FellOff(this))
+            if (!Downed.Value && (SkateRoundSeries.Instance == null || !SkateRoundSeries.Instance.IsSurvival) && rules.FellOff(this))
                 KnockDownOnServer(Position, 0, 0, rules.respawnDelay, true);
         }
         void FixedUpdate()
@@ -366,6 +462,8 @@ namespace HitBoss.Multiplayer.Skate
         {
             if (!IsServer || !CanAct || Now < nextAttack || (action != 0 && action != 2)) return false;
             if (mineSequence || hitPending || action == 2 && ItemCount.Value <= 0) return false;
+            var series = SkateRoundSeries.Instance;
+            if (series != null && (!series.HasCombat && action == 2 || series.Walking && action == 0)) return false;
             if (action == 2 && (Item.Value < (int)SkateWeapon.Bomb || Item.Value > (int)SkateWeapon.Shield)) return false;
             if (action == 0 && (Now < StartsAt.Value + OpeningSlideSeconds || Now < SlideReadyAt.Value ||
                 !Player.Skating.Value || !Player.movement.SampleSkateSurface(out _))) return false;
@@ -401,6 +499,7 @@ namespace HitBoss.Multiplayer.Skate
         }
         void SlideHitOnServer()
         {
+            if (SkateRoundSeries.Instance != null && !SkateRoundSeries.Instance.HasCombat) return;
             const float range = 3.15f;
             foreach (var other in Players)
             {
@@ -420,8 +519,16 @@ namespace HitBoss.Multiplayer.Skate
             return true;
         }
         public void DamageOnServer(int damage, SkateCombat attacker, Vector3 origin, float force, float lift, float duration)
+            => ApplyDamageOnServer(damage, attacker, origin, force, lift, duration, null, false);
+
+        internal void TrailKnockout(SkateCombat attacker, Vector3 origin, Pose respawn, bool fellOff)
+            => ApplyDamageOnServer(MaxHealth, attacker, origin, fellOff ? 0 : 2, fellOff ? 0 : .4f, 1.2f, respawn, fellOff);
+
+        void ApplyDamageOnServer(int damage, SkateCombat attacker, Vector3 origin, float force, float lift,
+            float duration, Pose? respawn, bool fellOff)
         {
-            if (!IsServer || !Active || !Started || Finished.Value || HasFinishedRace || Downed.Value || Health.Value <= 0 || IsProtected || damage <= 0) return;
+            if (!IsServer || !Active || !Started || Finished.Value || HasFinishedRace || Downed.Value ||
+                RoundLocked.Value || Health.Value <= 0 || IsProtected && !fellOff || damage <= 0) return;
             Health.Value = Mathf.Max(0, Health.Value - damage);
             if (Health.Value == 0)
             {
@@ -433,18 +540,18 @@ namespace HitBoss.Multiplayer.Skate
                 }
             }
             if (attacker != null) HitNoticeRpc(attacker.Player.Username.Value.ToString(), Health.Value == 0);
-            KnockDownOnServer(origin, force, lift, Mathf.Clamp(duration, rules.respawnDelay, 1.3f), false);
+            KnockDownOnServer(origin, force, lift, Mathf.Clamp(duration, rules.respawnDelay, 1.3f), fellOff, respawn);
         }
         [Rpc(SendTo.Owner)]
         void HitNoticeRpc(string name, bool knockout)
         {
             if (IsOwner && !Player.IsBot.Value) rules.ShowHitNotice(name, knockout);
         }
-        void KnockDownOnServer(Vector3 origin, float force, float lift, float duration, bool fellOff)
+        void KnockDownOnServer(Vector3 origin, float force, float lift, float duration, bool fellOff, Pose? respawn = null)
         {
             Vector3 velocity = ragdoll.MovementVelocity;
             Vector3 angularVelocity = ragdoll.MovementAngularVelocity;
-            var recovery = rules.RecoveryPose(this, fellOff);
+            var recovery = respawn ?? rules.RecoveryPose(this, fellOff);
             recoveryPosition = recovery.position;
             recoveryRotation = recovery.rotation;
             recoverAt = Now + duration;
@@ -472,7 +579,8 @@ namespace HitBoss.Multiplayer.Skate
         void RecoverOnServer()
         {
             if (Health.Value == 0) Health.Value = MaxHealth;
-            Downed.Value = false; ProtectedUntil.Value = Now + 1.75;
+            ProtectedUntil.Value = Now + (SkateRoundSeries.Instance?.Mode.Value == RoundMode.TrailSurvival ? 2.5 : 1.75);
+            Downed.Value = false;
             TeleportRpc(recoveryPosition, recoveryRotation, true);
         }
         internal void RepositionStuckBot(Pose pose)
@@ -489,11 +597,15 @@ namespace HitBoss.Multiplayer.Skate
             if (HasFinishedRace) return;
             if (ragdoll.IsRagdolled) ragdoll.PrepareForRespawn();
             if (recovering) SkateCombatEffects.SpawnRecovery(position);
+            MoveToPose(position, rotation);
+        }
+        void MoveToPose(Vector3 position, Quaternion rotation)
+        {
             body.isKinematic = !(IsOwner || Player.IsBot.Value && IsServer);
             if (!body.isKinematic) { body.linearVelocity = Vector3.zero; body.angularVelocity = Vector3.zero; }
             body.position = position; body.rotation = rotation;
             Player.movement.transform.SetPositionAndRotation(position, rotation);
-            if (IsOwner) Player.movement.GetComponent<OwnerNetworkTransform>().Teleport(position, rotation, Player.movement.transform.localScale);
+            if (IsOwner) Player.movement.GetComponent<OwnerNetworkTransform>()?.Teleport(position, rotation, Player.movement.transform.localScale);
             Player.RefreshInput();
         }
         public bool CanCollect(MysteryBoxReward reward) => CanAct && (reward == MysteryBoxReward.Boost

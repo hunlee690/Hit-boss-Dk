@@ -134,7 +134,7 @@ public class PlayerController : MonoBehaviour
         }
 
         var online = GetComponentInParent<HitBoss.Multiplayer.NetworkPlayer>();
-        SetSkateMode(startInSkateMode || online != null && online.IsSpawned);
+        if (online == null || !online.IsSpawned) SetSkateMode(startInSkateMode);
     }
 
     void Update()
@@ -147,10 +147,10 @@ public class PlayerController : MonoBehaviour
             if (Keyboard.current.spaceKey.wasPressedThisFrame && grounded && !jumping)
                 StartJump();
 
-            if (!skateMode) ReadNormalInput();
         }
 
         if(skateMode)ReadSkateInput();
+        else ReadNormalInput();
         if(HitBoss.Multiplayer.Skate.MobileRaceControls.TakeJump()&&grounded&&!jumping)StartJump();
 
         UpdateAnimator();
@@ -178,12 +178,17 @@ public class PlayerController : MonoBehaviour
 
     void ReadNormalInput()
     {
-        float x = 0f, y = 0f;
+        float x = HitBoss.Multiplayer.Skate.MobileRaceControls.Steering;
+        float y = HitBoss.Multiplayer.Skate.MobileRaceControls.WalkingInput;
 
-        if (Keyboard.current.wKey.isPressed) y += 1f;
-        if (Keyboard.current.sKey.isPressed) y -= 1f;
-        if (Keyboard.current.dKey.isPressed) x += 1f;
-        if (Keyboard.current.aKey.isPressed) x -= 1f;
+        var keyboard = Keyboard.current;
+        if (keyboard != null)
+        {
+            if (keyboard.wKey.isPressed) y += 1f;
+            if (keyboard.sKey.isPressed) y -= 1f;
+            if (keyboard.dKey.isPressed) x += 1f;
+            if (keyboard.aKey.isPressed) x -= 1f;
+        }
 
         moveInput = Vector2.ClampMagnitude(new Vector2(x, y), 1f);
     }

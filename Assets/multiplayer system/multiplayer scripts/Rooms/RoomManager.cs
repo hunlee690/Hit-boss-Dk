@@ -114,7 +114,7 @@ namespace HitBoss.Multiplayer
             if (index < 0 || index >= modes.Length) throw new ArgumentException("Select a mode.");
             var mode = modes[index]; mode.ValidateConfiguration();
             var map = RequireMap(mode, mapId);
-            SetStatus("Looking for players on " + map.displayName + "...");
+            SetStatus("Looking for players...");
             var name = OnlineManager.Instance.Profiles.Current.username;
             var found = await service.FindPublicAsync(mode, map, name);
             if (found == null)

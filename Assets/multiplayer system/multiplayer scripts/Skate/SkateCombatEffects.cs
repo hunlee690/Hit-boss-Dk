@@ -70,12 +70,21 @@ namespace HitBoss.Multiplayer.Skate
         }
 
         static int budgetFrame, effectsThisFrame;
+        static int viewFrame = -1;
+        static Camera cachedView;
+        internal static Camera ViewCamera()
+        {
+            if (viewFrame == Time.frameCount) return cachedView;
+            viewFrame = Time.frameCount;
+            cachedView = null;
+            foreach(var player in SkateCombat.Players)
+                if(player!=null && player.IsOwner && !player.Player.IsBot.Value) { cachedView=player.Player.playerCamera!=null?player.Player.playerCamera.GetComponent<Camera>():null; break; }
+            if(cachedView==null)cachedView=Camera.main;
+            return cachedView;
+        }
         public static bool Nearby(Vector3 position,float distance=65f)
         {
-            Camera camera=null;
-            foreach(var player in SkateCombat.Players)
-                if(player!=null && player.IsOwner && !player.Player.IsBot.Value) { camera=player.Player.playerCamera!=null?player.Player.playerCamera.GetComponent<Camera>():null; break; }
-            if(camera==null)camera=Camera.main;
+            var camera = ViewCamera();
             return camera==null || (camera.transform.position-position).sqrMagnitude<distance*distance;
         }
         static bool AllowEffect(Vector3 position,float distance)
@@ -389,6 +398,9 @@ namespace HitBoss.Multiplayer.Skate
         Color normalColor;
         bool nearby = true;
         float nextVisibilityCheck;
+        float nextGroundSample;
+        Vector3 groundPoint, groundNormal;
+        bool hasGround, drawTrail;
         readonly RaycastHit[] groundHits = new RaycastHit[16];
 
         public void Configure(Transform value, Color color)
@@ -407,6 +419,7 @@ namespace HitBoss.Multiplayer.Skate
                     .8f,
                     new Color(color.r, color.g, color.b, .35f),
                     new Color(color.r, color.g, color.b, 0f));
+                trails[i].emitting = false;
             }
             ready = true;
         }
@@ -425,39 +438,74 @@ namespace HitBoss.Multiplayer.Skate
         void LateUpdate()
         {
             if (!ready || target == null || trails == null) return;
-            float moved = (target.position - lastPosition).magnitude;
-            float speed = moved / Mathf.Max(Time.deltaTime, .001f);
-            lastPosition = target.position;
-            bool teleported = moved > 3f;
-            if(Time.time>=nextVisibilityCheck){nearby=SkateCombatEffects.Nearby(target.position,45f);nextVisibilityCheck=Time.time+.2f;}
-            bool moving = nearby && speed > .55f && !teleported;
+            Vector3 position = target.position;
+            float movement = (position - lastPosition).sqrMagnitude;
+            lastPosition = position;
+            var series = SkateRoundSeries.Instance;
+            if (series != null && series.IsSurvival) { StopEmitting(); return; }
+            float now = Time.time;
+            if (now >= nextVisibilityCheck)
+            {
+                nearby = SkateCombatEffects.Nearby(position, 45f);
+                nextVisibilityCheck = now + .2f;
+            }
+            if (movement > 9f)
+            {
+                StopEmitting();
+                nextGroundSample = 0;
+                foreach (var trail in trails) if (trail != null) trail.Clear();
+                return;
+            }
+            float frameMinimum = .55f * Time.deltaTime;
+            if (!nearby || movement <= frameMinimum * frameMinimum) { StopEmitting(); return; }
+            Vector3 behind = position - target.forward * .38f;
+            if (now >= nextGroundSample)
+            {
+                // Both skates use the same nearby surface plane. Trace once and follow it between samples.
+                nextGroundSample = now + .04f;
+                SampleGround(behind + Vector3.up * 1.75f);
+            }
+            if (!hasGround) { StopEmitting(); return; }
+            drawTrail = true;
 
             for (int i = 0; i < trails.Length; i++)
             {
                 if (trails[i] == null) continue;
-                if (teleported) trails[i].Clear();
                 float side = i == 0 ? -.18f : .18f;
-                Vector3 wanted = target.position - target.forward * .38f + target.right * side + Vector3.up * .25f;
-                Vector3 grounded = wanted;
-                int hitCount = moving ? Physics.RaycastNonAlloc(wanted + Vector3.up * 1.5f, Vector3.down, groundHits, 4f, ~0, QueryTriggerInteraction.Ignore) : 0;
-                float best = float.PositiveInfinity; bool hasGround=false;
-                for(int h=0;h<hitCount;h++)
-                {
-                    var hit=groundHits[h];
-                    if(hit.collider.GetComponentInParent<NetworkPlayer>()!=null || hit.collider.GetComponentInParent<SkateNetworkItem>()!=null || hit.normal.y<.4f || hit.distance>=best)continue;
-                    best=hit.distance;hasGround=true;grounded=hit.point+hit.normal*.035f;
-                }
-                trails[i].transform.position = grounded;
-                trails[i].emitting = moving && hasGround;
+                Vector3 wanted = behind + target.right * side;
+                wanted.y -= Vector3.Dot(wanted - groundPoint, groundNormal) / groundNormal.y;
+                trails[i].transform.position = wanted + groundNormal * .035f;
+                if (!trails[i].emitting) trails[i].emitting = true;
             }
         }
 
-        void OnDisable()
+        void SampleGround(Vector3 origin)
         {
-            if (trails == null) return;
+            hasGround = false;
+            float closest = float.PositiveInfinity;
+            int count = Physics.RaycastNonAlloc(origin, Vector3.down, groundHits, 4f, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+            {
+                var hit = groundHits[i];
+                if (hit.normal.y < .4f || hit.distance >= closest ||
+                    hit.collider.GetComponentInParent<NetworkPlayer>() != null ||
+                    hit.collider.GetComponentInParent<SkateNetworkItem>() != null) continue;
+                closest = hit.distance;
+                groundNormal = hit.normal;
+                groundPoint = hit.point;
+                hasGround = true;
+            }
+        }
+
+        void StopEmitting()
+        {
+            if (!drawTrail) return;
+            drawTrail = false;
             foreach (TrailRenderer trail in trails)
                 if (trail != null) trail.emitting = false;
         }
+
+        void OnDisable() => StopEmitting();
 
         void OnDestroy()
         {

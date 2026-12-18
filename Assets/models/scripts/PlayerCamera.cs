@@ -108,8 +108,9 @@ public class PlayerCamera : MonoBehaviour
         // Camera setup can run before SkateCombat.OnNetworkSpawn assigns Player.
         bool combatReady = aimingCombat != null && aimingCombat.IsSpawned && aimingCombat.Player != null;
         bool aiming = combatReady && aimingCombat.IsOwner && !aimingCombat.Player.IsBot.Value && aimingCombat.IsAimingWeapon;
+        bool walking = HitBoss.Multiplayer.SkateRoundSeries.Instance != null && HitBoss.Multiplayer.SkateRoundSeries.Instance.Walking;
         aimBlend = Mathf.Lerp(aimBlend, aiming ? 1f : 0f, 1f - Mathf.Exp(-10f * Time.deltaTime));
-        if (!aiming) yaw = Mathf.LerpAngle(yaw, target.eulerAngles.y, blend);
+        if (!aiming && !walking) yaw = Mathf.LerpAngle(yaw, target.eulerAngles.y, blend);
         if (readLook)
         {
             Vector2 mouse = HitBoss.Multiplayer.Skate.MobileRaceControls.TakeLook();
@@ -120,7 +121,7 @@ public class PlayerCamera : MonoBehaviour
                 raceLookPitch = Mathf.Clamp(raceLookPitch - mouse.y * sensitivity, raceMinPitch, raceMaxPitch);
                 lastRaceLook = Time.unscaledTime;
             }
-            else if ((aimingCombat == null || !aimingCombat.IsChargingThrow) && Time.unscaledTime - lastRaceLook > 1.5f)
+            else if (!walking && (aimingCombat == null || !aimingCombat.IsChargingThrow) && Time.unscaledTime - lastRaceLook > 1.5f)
             {
                 raceLookYaw = Mathf.MoveTowardsAngle(raceLookYaw, 0, 135f * Time.deltaTime);
                 raceLookPitch = Mathf.MoveTowards(raceLookPitch, 12f, 40f * Time.deltaTime);

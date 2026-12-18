@@ -22,6 +22,7 @@ namespace HitBoss.Multiplayer
         float raceSpeedBonus;
         float plannedLane, nextLanePlan, raceStuckTime, reverseUntil, recoveryCooldown;
         float bestRaceDistance = float.NegativeInfinity;
+        float nextRoundJump;
         readonly RaycastHit[] obstacleHits = new RaycastHit[24];
         readonly float[] laneChoices = { -8f, -4f, 0f, 4f, 8f };
         static readonly float[] groundProbeDistances = { 2f, 5f, 9f };
@@ -76,6 +77,19 @@ namespace HitBoss.Multiplayer
                 return;
             }
 
+            var series = SkateRoundSeries.Instance;
+            if (series != null && series.Mode.Value == RoundMode.SkateFootball)
+            {
+                series.TryFootballTarget(combat, out var footballTarget, out float approachSpeed);
+                DriveArena(series, footballTarget, false, approachSpeed);
+                return;
+            }
+            if (series != null && !series.IsRace && series.TryBotTarget(combat, out var target, out bool jump))
+            {
+                DriveArena(series, target, jump);
+                return;
+            }
+
             if (!player.movement.RefreshSkateContact())
             {
                 // Keep the ramp's launch velocity and gravity throughout flight.
@@ -94,6 +108,48 @@ namespace HitBoss.Multiplayer
                 return;
             }
 
+        }
+
+        void DriveArena(SkateRoundSeries series, Vector3 target, bool jump, float pace = 15f)
+        {
+            if (body.isKinematic) return;
+            combat.SetBotBoost(false);
+            var delta = target - body.position;
+            delta.y = 0;
+            var direction = delta.sqrMagnitude > .06f ? delta.normalized : Vector3.zero;
+            bool onGround = player.movement.RefreshSkateContact();
+            bool football = series.Mode.Value == RoundMode.SkateFootball;
+            float speed = series.Walking ? Mathf.Min(6f, delta.magnitude * 3) :
+                Mathf.Min(pace + combat.SlideSpeed, delta.magnitude * (football ? 2.6f : 4));
+            if (series.Mode.Value == RoundMode.ArenaBattle && direction != Vector3.zero && ObstacleDistance(body.position, direction, 4f) < 2.8f)
+            {
+                Vector3 left = Quaternion.Euler(0, -60, 0) * direction;
+                Vector3 right = Quaternion.Euler(0, 60, 0) * direction;
+                direction = ObstacleDistance(body.position, left, 4f) > ObstacleDistance(body.position, right, 4f) ? left : right;
+            }
+            var facing = football && delta.sqrMagnitude < 2 ? FlatDirection(series.BallPosition.Value - body.position) : direction;
+            if (facing.sqrMagnitude > 0)
+                body.MoveRotation(Quaternion.RotateTowards(body.rotation, Quaternion.LookRotation(facing), 250 * Time.fixedDeltaTime));
+            if (onGround && (!series.Walking || body.linearVelocity.y <= 1.25f))
+            {
+                body.linearVelocity = player.movement.GroundFollowingVelocity(direction, speed);
+                if (jump && Time.time >= nextRoundJump)
+                {
+                    nextRoundJump = Time.time + .95f;
+                    var launch = body.linearVelocity;
+                    launch.y = 6.1f;
+                    body.linearVelocity = launch;
+                }
+            }
+            else if (series.Walking && direction.sqrMagnitude > 0)
+            {
+                var velocity = body.linearVelocity;
+                body.linearVelocity = Vector3.Lerp(new Vector3(velocity.x, 0, velocity.z), direction * speed, .2f)
+                    + Vector3.up * velocity.y;
+            }
+            player.movement.SetBotSteering(Vector3.SignedAngle(transform.forward, direction, Vector3.up) / 45f);
+            if (series.Walking && player.movement.animator != null)
+                player.movement.animator.SetFloat("Blend", Mathf.Clamp01(speed / 6f));
         }
 
         void DriveRace(SkateMatchRules rules, Vector3 raceTarget)

@@ -16,6 +16,7 @@ namespace HitBoss.Multiplayer.Skate
         [UnityEngine.Serialization.FormerlySerializedAs("bombPickup")]
         public SkateNetworkItem itemBox;
         public SkateNetworkItem bomb, mine, spikes, fireball;
+        public SkateRoundSeries roundSeriesPrefab;
         public GameObject shieldVisual;
         [Header("Race visuals (also preserve shaders in builds)")]
         public Material markerMaterial, effectsMaterial, trailMaterial;
@@ -34,6 +35,8 @@ namespace HitBoss.Multiplayer.Skate
         [Min(.2f)] public float itemBoxRefillSeconds = .5f;
         public bool Running { get; private set; }
         Transform[] spawnPoints, pickupPoints;
+        Transform[] racePickupPoints;
+        bool raceRound = true;
         sealed class BoxSlot { public SkateNetworkItem Item; public double ReadyAt; }
         BoxSlot[] boxSlots;
         double raceDeadline;
@@ -93,6 +96,7 @@ namespace HitBoss.Multiplayer.Skate
             spawnPoints = arena != null ? arena.playerSpawnPoints : null;
             pickupPoints = arena != null ? arena.pickupSpawnPoints : null;
             if (track != null) { AddItemBoxPoints(); PlaceBoostPads(); }
+            racePickupPoints = pickupPoints;
             boxSlots = pickupPoints == null ? System.Array.Empty<BoxSlot>() : pickupPoints.Select(_ => new BoxSlot()).ToArray();
             hud = FindFirstObjectByType<MatchHUD>();
             if (hud != null) { hud.enabled = false; LayoutHud(); if (hud.endPanel != null) hud.endPanel.SetActive(false); }
@@ -371,6 +375,8 @@ namespace HitBoss.Multiplayer.Skate
         }
         public override void BeginServerMatch()
         {
+            raceRound = true;
+            SetRoundBoxes(racePickupPoints);
             if (track == null || boxSlots.Length == 0 || raceArena.boxRewards == null)
                 throw new System.InvalidOperationException("The race needs a route, item-box positions, and reward settings.");
             racers.Clear(); departed.Clear(); nextStandings = 0;
@@ -390,6 +396,44 @@ namespace HitBoss.Multiplayer.Skate
             SpawnPickup();
             nextPickup = Time.time + itemBoxRefillSeconds;
         }
+        public void BeginArena(double startsAt, Transform[] boxes)
+        {
+            raceRound = false;
+            racers.Clear(); departed.Clear();
+            startTime = startsAt;
+            SetRoundBoxes(boxes);
+            Running = true;
+            nextPickup = Time.time;
+        }
+        void SetRoundBoxes(Transform[] points)
+        {
+            pickupPoints = points;
+            boxSlots = points == null ? System.Array.Empty<BoxSlot>() : points.Select(_ => new BoxSlot()).ToArray();
+        }
+        public IEnumerable<SkateNetworkItem> RoundBoxes => boxSlots.Select(slot => slot.Item);
+        public void ClearRoundObjects()
+        {
+            Running = false;
+            foreach (var item in SkateNetworkItem.ActiveItems.ToArray())
+                if (item != null && item.IsSpawned) item.NetworkObject.Despawn(true);
+            SetRoundBoxes(null);
+        }
+        public MatchHUD SceneHud => hud;
+        public SkateRaceFeedback RoundFeedback => feedback;
+        public void SetRacePresentation(bool isRace)
+        {
+            raceRound = isRace;
+            watching = null;
+            killCombo = 0;
+            lastComboKill = -100f;
+            if (hud != null && hud.endPanel != null) hud.endPanel.SetActive(false);
+            feedback?.SetRaceRound(isRace);
+        }
+        void CompleteRace()
+        {
+            if (SkateRoundSeries.Instance != null) Running = false;
+            else EndServerMatch();
+        }
         public override void EndServerMatch()
         {
             Running = false;
@@ -407,7 +451,8 @@ namespace HitBoss.Multiplayer.Skate
             if (NetworkManager.Singleton == null) return;
             if (NetworkManager.Singleton.IsServer && Running)
             {
-                if (Time.time >= nextPickup) { SpawnPickup(); nextPickup = Time.time + itemBoxRefillSeconds; }
+                if (NetworkManager.Singleton.ServerTime.Time >= startTime && Time.time >= nextPickup)
+                { SpawnPickup(); nextPickup = Time.time + itemBoxRefillSeconds; }
             }
             if (killNotice != null && Time.unscaledTime >= killNoticeUntil) killNotice.gameObject.SetActive(false);
             UpdateSpectator();
@@ -431,7 +476,8 @@ namespace HitBoss.Multiplayer.Skate
             if (ambience == null) return;
 
             var local = SkateCombat.Players.FirstOrDefault(p => p != null && p.IsSpawned && p.IsOwner && !p.Player.IsBot.Value);
-            bool playingRace = local != null && local.Started && !local.Finished.Value && !local.HasFinishedRace;
+            bool playingRace = raceRound && local != null && local.Started && !local.Finished.Value && !local.HasFinishedRace &&
+                !local.RoundLocked.Value;
             if (playingRace && !ambience.isPlaying) ambience.Play();
             else if (!playingRace && ambience.isPlaying) ambience.Stop();
         }
@@ -439,9 +485,9 @@ namespace HitBoss.Multiplayer.Skate
         void FixedUpdate()
         {
             var net = NetworkManager.Singleton;
-            if (!Running || net == null || !net.IsServer || net.ServerTime.Time < startTime) return;
-            if (finishCount == 0 && net.ServerTime.Time >= raceDeadline) { EndServerMatch(); return; }
-            if (track == null) { EndServerMatch(); return; }
+            if (!raceRound || !Running || net == null || !net.IsServer || net.ServerTime.Time < startTime) return;
+            if (net.ServerTime.Time >= raceDeadline) { CompleteRace(); return; }
+            if (track == null) { CompleteRace(); return; }
             foreach (var gone in racers.Keys.Where(p => p == null || !p.IsSpawned).ToArray()) racers.Remove(gone);
             if (net.ServerTime.Time < nextStandings) return;
             double previousSampleTime = nextStandings == 0 ? startTime : nextStandings - .1;
@@ -480,9 +526,9 @@ namespace HitBoss.Multiplayer.Skate
                 player.RacePlace.Value = ++finishCount;
                 player.CompletedLaps.Value = LapsToFinish;
                 player.FinishPlace.Value = finishCount;
-                if (finishCount == 1)
+                if (finishCount == 1 && SkateRoundSeries.Instance == null)
                 {
-                    // After the first finish, everyone else gets to complete the race.
+                    // A standalone race can wait indefinitely. A playlist keeps its configured race deadline.
                     raceDeadline = double.PositiveInfinity;
                     foreach (var racer in SkateCombat.Players) racer.RaceClosesAt.Value = 0;
 
@@ -491,7 +537,7 @@ namespace HitBoss.Multiplayer.Skate
             var order = active.Where(p => !p.HasFinishedRace).OrderByDescending(p => racers[p].Distance)
                 .ThenBy(p => p.NetworkObjectId).ToArray();
             for (int i = 0; i < order.Length; i++) order[i].RacePlace.Value = finishCount + i + 1;
-            if (order.Length == 0) EndServerMatch();
+            if (order.Length == 0) CompleteRace();
         }
         void UpdateDrafting(SkateCombat player, SkateCombat[] active)
         {
@@ -532,6 +578,8 @@ namespace HitBoss.Multiplayer.Skate
         }
         public bool FellOff(SkateCombat player)
         {
+            var arena = SkateRoundSeries.Instance?.Arena;
+            if (!raceRound && arena != null) return player.Position.y < arena.Floor - 4;
             if (!racers.TryGetValue(player, out var race)) return player.Position.y < -25;
             if (player.Position.y >= race.Safe.position.y - 8f) return false;
             // A bank can descend much farther than eight metres. The physical
@@ -547,6 +595,8 @@ namespace HitBoss.Multiplayer.Skate
             var rotation = player.Player.movement.transform.rotation;
             if (!fellOff && TrySurface(position, .96f, out var ground) && Mathf.Abs(ground.y - position.y) <= 4f)
                 return new Pose(ground, rotation);
+            var arena = SkateRoundSeries.Instance?.Arena;
+            if (!raceRound && arena != null) return player.RoundSpawn;
             if (!racers.TryGetValue(player, out var race)) return new Pose(position, rotation);
             race.Distance = race.SafeDistance;
             if (track != null) player.CompletedLaps.Value = Mathf.Max(0, Mathf.FloorToInt(race.Distance / track.Length));
@@ -664,7 +714,7 @@ namespace HitBoss.Multiplayer.Skate
         }
         bool RecoveryGround(Vector3 wanted, out RaycastHit ground)
         {
-            if (raceSurface != null)
+            if (raceRound && raceSurface != null)
                 return raceSurface.Raycast(new Ray(wanted + Vector3.up * 20f, Vector3.down), out ground, 50f);
             return FindSurface(wanted + Vector3.up * 2f, out ground);
         }
@@ -683,7 +733,7 @@ namespace HitBoss.Multiplayer.Skate
         void UpdateSpectator()
         {
             var local = SkateCombat.Players.FirstOrDefault(p => p.IsOwner && !p.Player.IsBot.Value);
-            if (local == null || !local.HasFinishedRace || local.Finished.Value || local.Player.IsPaused) return;
+            if (local == null || !local.HasFinishedRace || local.Finished.Value || local.RoundLocked.Value || local.Player.IsPaused) return;
             var camera = local.Player.playerCamera;
             if (camera == null) return;
             bool next = Keyboard.current?.rightArrowKey.wasPressedThisFrame == true;
@@ -736,7 +786,7 @@ namespace HitBoss.Multiplayer.Skate
         public SkateRaceResult[] ResultRows() => SkateCombat.Players.Where(p => p != null && p.IsSpawned)
             .Select(Snapshot).Concat(departed.Values).OrderBy(p => p.Finished ? 0 : 1)
             .ThenBy(p => p.Finished ? p.Place : int.MaxValue).ThenByDescending(p => p.Progress).ToArray();
-        Vector3 PickupPosition(Transform point) => track != null ? point.position : SurfacePosition(point.position, .45f);
+        Vector3 PickupPosition(Transform point) => track != null && raceRound ? point.position : SurfacePosition(point.position, .45f);
         static Vector3 SurfacePosition(Vector3 position, float clearance)
         {
             return TrySurface(position, clearance, out var grounded) ? grounded : position;
@@ -816,6 +866,26 @@ namespace HitBoss.Multiplayer.Skate
         {
             var local = SkateCombat.Players.FirstOrDefault(p => p.IsOwner && !p.Player.IsBot.Value);
             if (local == null || hud == null) return;
+            if (SkateRoundSeries.Instance?.ShowsResults == true)
+            {
+                foreach (var label in new[] { hud.healthText, hud.timerText, hud.throwableText, hud.rankingText })
+                    if (label != null) label.gameObject.SetActive(false);
+                if (boostMeter != null) boostMeter.gameObject.SetActive(false);
+                if (killNotice != null) killNotice.gameObject.SetActive(false);
+                feedback?.SetControlsVisible(false, false);
+                feedback?.DrawArtwork(local, true, pauseMenu != null && pauseMenu.IsPaused);
+                return;
+            }
+            if (!raceRound)
+            {
+                if (hud.timerText != null) hud.timerText.gameObject.SetActive(false);
+                if (hud.rankingText != null) hud.rankingText.gameObject.SetActive(false);
+                if (hud.throwableText != null) hud.throwableText.gameObject.SetActive(false);
+                if (boostMeter != null) boostMeter.gameObject.SetActive( local.BoostReserve.Value > 0 && local.CanAct);
+                feedback?.DrawArtwork(local, false, pauseMenu != null && pauseMenu.IsPaused);
+                return;
+            }
+            if (hud.healthText != null) hud.healthText.gameObject.SetActive(true);
             feedback?.UpdateRace(local);
             var sorted = SkateCombat.Players.OrderBy(p => p.RacePlace.Value <= 0 ? int.MaxValue : p.RacePlace.Value)
                 .ThenBy(p => p.NetworkObjectId).ToArray();

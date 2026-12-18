@@ -5,7 +5,7 @@ namespace HitBoss.Multiplayer.Skate
     public sealed class MobileRaceButton : MonoBehaviour,IPointerDownHandler,IPointerUpHandler,IDragHandler,IInitializePotentialDragHandler
     {
         // Preserve saved button values; 4 was the removed melee action.
-        public enum Action {Left=0,Right=1,Jump=2,Slide=3,Item=5,Boost=6,Brake=7,Pause=8,Look=9}
+        public enum Action {Left=0,Right=1,Jump=2,Slide=3,Item=5,Boost=6,Brake=7,Pause=8,Look=9,Forward=10}
         public Action action;
         public MobileRaceControls controls;
         int pointer=int.MinValue;

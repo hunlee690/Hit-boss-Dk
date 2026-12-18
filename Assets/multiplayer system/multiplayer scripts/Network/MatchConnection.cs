@@ -99,7 +99,13 @@ namespace HitBoss.Multiplayer
                 bot.PrepareBot(i + 1);
                 bot.NetworkObject.Spawn(true);
             }
-            ActiveRules.BeginServerMatch();
+            if (ActiveRules is Skate.SkateMatchRules skate && skate.roundSeriesPrefab != null)
+            {
+                var series = Instantiate(skate.roundSeriesPrefab);
+                series.NetworkObject.Spawn(true);
+                series.BeginServer();
+            }
+            else ActiveRules.BeginServerMatch();
         }
         async void ClientDisconnected(ulong id)
         {

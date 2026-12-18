@@ -1,0 +1,43 @@
+using UnityEngine;
+
+namespace HitBoss.Multiplayer
+{
+    public enum RoundMode : byte { SkateRace, ArenaBattle, TrailSurvival, LastManStanding, SkateFootball }
+
+    // Replace the geometry under this root while keeping these gameplay markers wired.
+    public sealed class RoundArena : MonoBehaviour
+    {
+        public Transform[] starts;
+        public Transform[] boxes;
+        public Transform[] platforms;
+        public Transform ballStart;
+        public BoxCollider blueGoal, orangeGoal;
+        public GameObject ballVisual;
+        public Vector2 halfSize = new Vector2(34, 34);
+        public float floorY;
+
+        public Pose StartPose(int slot)
+        {
+            var point = starts[slot % starts.Length];
+            return new Pose(point.position, point.rotation);
+        }
+
+        public Bounds PlayArea => new Bounds(transform.position + Vector3.up * floorY,
+            new Vector3(halfSize.x * 2, 100, halfSize.y * 2));
+
+        public float Floor => transform.position.y + floorY;
+        public Color TeamColor(int team) => team == 0 ? new Color(.2f, .65f, 1) : new Color(1, .51f, .15f);
+
+        public static string Title(RoundMode mode)
+        {
+            switch (mode)
+            {
+                case RoundMode.ArenaBattle: return "Arena Battle";
+                case RoundMode.TrailSurvival: return "Trail Survival";
+                case RoundMode.LastManStanding: return "Last Man Standing";
+                case RoundMode.SkateFootball: return "Skate Football";
+                default: return "Skate Race";
+            }
+        }
+    }
+}

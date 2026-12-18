@@ -178,7 +178,7 @@ namespace HitBoss.Multiplayer.Skate
             if (lap>lastLap && !player.HasFinishedRace && !player.Finished.Value)
                 Notice(lap==rules.RequiredLaps-1?"FINAL LAP!":"LAP "+(lap+1)+" / "+rules.RequiredLaps,new Color(.65f,1f,.3f),2.2f);
             lastLap=lap;
-            if (!finishShown && player.HasFinishedRace)
+            if (SkateRoundSeries.Instance == null && !finishShown && player.HasFinishedRace)
             {
                 finishShown=true;PlayFinishSound();
                 if (player.FinishPlace.Value<=3) Celebrate();
@@ -214,6 +214,22 @@ namespace HitBoss.Multiplayer.Skate
             countdown.text=secondsToMenu>=0?"MAIN MENU IN "+secondsToMenu+"s":"OTHER RACERS ARE STILL FINISHING";
         }
         public void DrawArtwork(SkateCombat player,bool results,bool paused) => artwork?.Draw(player,results,paused);
+        public void ShowSeriesResults(SkateCombat local, SkateCombat[] sorted, SkateRoundSeries series, int place)
+            => artwork?.SeriesResults(local, sorted, series, place);
+
+        public void CelebrateResult()
+        {
+            Celebrate();
+            PlayFinishSound();
+        }
+        public void SetRaceRound(bool isRace)
+        {
+            lastLap = 0;
+            finishShown = false;
+            if (banner != null) banner.gameObject.SetActive(false);
+            if (killNotice != null) killNotice.gameObject.SetActive(false);
+            artwork?.SetRaceRound(isRace);
+        }
         public static string Ordinal(int place)
         {
             int tail=place%100;
@@ -256,7 +272,11 @@ namespace HitBoss.Multiplayer.Skate
         }
         void PlayFinishSound()
         {
-            audioSource=gameObject.AddComponent<AudioSource>();audioSource.spatialBlend=0;audioSource.volume=.18f;audioSource.playOnAwake=false;
+            if(audioSource==null)
+            {
+                audioSource=gameObject.AddComponent<AudioSource>();audioSource.spatialBlend=0;audioSource.volume=.18f;audioSource.playOnAwake=false;
+            }
+            if(finishSound!=null){audioSource.PlayOneShot(finishSound);return;}
             const int rate=22050;float[] samples=new float[rate];float[] notes={659.25f,830.61f,987.77f,1318.51f};
             for(int i=0;i<samples.Length;i++)
             {

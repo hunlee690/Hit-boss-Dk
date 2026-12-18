@@ -49,6 +49,7 @@ MonoBehaviour:
   mine: {fileID: 5962145395321937575, guid: c2fe25a114a69fa46b340891fce151da, type: 3}
   spikes: {fileID: 8450363432026043995, guid: 3ee29e41c38cd7d47a71dd1a8479b0d1, type: 3}
   fireball: {fileID: 2298121054671685790, guid: 5f313d94a1b5110448cc5e89797941f0, type: 3}
+  roundSeriesPrefab: {fileID: 7391502125829892490, guid: 25c1ed6ff6293d449890b22475fce2ce, type: 3}
   shieldVisual: {fileID: 4688919698689062502, guid: 8b57fa07ad0012d4ca420a0028e4fb11, type: 3}
   markerMaterial: {fileID: 2100000, guid: 5acb530d10feb1d45b2bb9cdf7929f4f, type: 2}
   effectsMaterial: {fileID: 2100000, guid: 10571025cbee79d49814cfb8afecc9c4, type: 2}
@@ -66,3 +67,4 @@ MonoBehaviour:
   useScenePickupPoints: 1
   itemBoxRespawnSeconds: 8
   itemBoxRefillSeconds: 0.5
+  killComboWindow: 5

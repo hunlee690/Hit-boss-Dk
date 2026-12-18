@@ -18,8 +18,11 @@ namespace HitBoss.Multiplayer.Skate
         [SerializeField] TMP_Text[] statistics=new TMP_Text[3], podiumNames=new TMP_Text[3], podiumTimes=new TMP_Text[3];
         [SerializeField] Row[] standings, resultRows;
         [SerializeField] Material textMaterial;
+        TMP_Text seriesTitle, seriesPointsLabel;
         [SerializeField,Range(4f,30f)] float standingsMoveSpeed=12f;
         const int VisibleStandings=10;
+        bool raceRound = true;
+        public void SetRaceRound(bool value) { raceRound = value; }
         readonly Dictionary<ulong,Row> standingsByRacer=new Dictionary<ulong,Row>();
         readonly HashSet<Row> visibleStandingRows=new HashSet<Row>();
         Vector2[] standingSlotMin,standingSlotMax;
@@ -150,6 +153,21 @@ namespace HitBoss.Multiplayer.Skate
 
         public void Draw(SkateCombat player,bool results,bool paused)
         {
+            if (!raceRound)
+            {
+                bool combat = SkateRoundSeries.Instance != null && SkateRoundSeries.Instance.HasCombat && player.CanAct && !paused;
+                healthRoot.gameObject.SetActive(combat);
+                if (combat)
+                {
+                    for (int i = 0; i < hearts.Length; i++) hearts[i].sprite = i < player.Health.Value ? theme.fullHeart : theme.emptyHeart;
+                    healthCount.text = player.Health.Value + "/" + player.MaxHealth;
+                }
+                raceRoot.gameObject.SetActive(false);
+                standingsRoot.gameObject.SetActive(false);
+                start.enabled = false;
+                spectating.enabled = false;
+                return;
+            }
             bool playing=!results&&!player.HasFinishedRace;
             healthRoot.gameObject.SetActive(playing);raceRoot.gameObject.SetActive(playing);
             standingsRoot.gameObject.SetActive(!results);
@@ -160,7 +178,7 @@ namespace HitBoss.Multiplayer.Skate
             if(extraLap!=null)extraLap.text=lap+"/"+rules.RequiredLaps;
             double until=player.StartsAt.Value-(Unity.Netcode.NetworkManager.Singleton?.ServerTime.Time??0);
             bool counting=playing&&!paused&&player.StartsAt.Value>0&&until> -1;
-            start.enabled=counting;
+            start.enabled=counting && SkateRoundSeries.Instance == null;
             if(counting)start.sprite=until>0?Digit(Mathf.Clamp(Mathf.CeilToInt((float)until),1,3)):theme.go;
             if(hud.timerText!=null)hud.timerText.alpha=counting||playing&&player.Started?0:1;
             if(hud.rankingText!=null)hud.rankingText.text="";
@@ -233,6 +251,7 @@ namespace HitBoss.Multiplayer.Skate
         public void Results(SkateCombat player,SkateRaceResult[] rows,int secondsToMenu)
         {
             if(finishRoot==null)return;
+            SetSeriesArtwork(false);
             int place=player.FinishPlace.Value;
             Sprite rank=place==1?theme.first:place==2?theme.second:place==3?theme.third:place==4?theme.fourth:null;
             finishRoot.gameObject.SetActive(player.HasFinishedRace);finishRank.sprite=rank;finishRank.enabled=rank!=null;
@@ -257,6 +276,79 @@ namespace HitBoss.Multiplayer.Skate
             }
             returnText.text=secondsToMenu>=0?"MAIN MENU IN "+secondsToMenu+"s":"OTHER RACERS ARE STILL FINISHING";
         }
+
+        void SetSeriesArtwork(bool show)
+        {
+            foreach (string name in new[] { "Congratulations", "You", "Finished" })
+            {
+                var graphic = finishRoot.Find(name);
+                if (graphic != null) graphic.gameObject.SetActive(!show);
+            }
+            var timeLabel = statistics[0].transform.parent.Find("Label");
+            if (timeLabel != null) timeLabel.gameObject.SetActive(!show);
+            if (seriesTitle != null) seriesTitle.gameObject.SetActive(show);
+            if (seriesPointsLabel != null) seriesPointsLabel.gameObject.SetActive(show);
+        }
+
+        public void SeriesResults(SkateCombat local, SkateCombat[] sorted, SkateRoundSeries series, int place)
+        {
+            if (finishRoot == null || resultRows == null) return;
+            bool final = series.Phase.Value == RoundPhase.Complete;
+            if (seriesTitle == null)
+            {
+                seriesTitle = Label("Series result title", finishRoot, new Vector2(.07f,.12f), new Vector2(.93f,.92f), 46);
+                seriesPointsLabel = Label("Points label", statistics[0].transform.parent,
+                    new Vector2(.21f,.14f), new Vector2(.45f,.87f), 25);
+                seriesPointsLabel.text = "PTS";
+            }
+            SetSeriesArtwork(true);
+            finishRoot.gameObject.SetActive(true);
+            finishRank.enabled = false;
+            rankText.text = "";
+            string headline;
+            if (final)
+                headline = place == 1 ? "CONGRATULATIONS!\nYOU WON THE MATCH" : "MATCH COMPLETE\nWINNER: " + Clean(series.Winner.Value.ToString());
+            else
+            {
+                string placement = place > 0 ? "  •  " + SkateRaceFeedback.Ordinal(place).ToUpperInvariant() + " PLACE" : "";
+                headline = "ROUND " + series.Round.Value + placement + "\n" + RoundArena.Title(series.Mode.Value).ToUpperInvariant();
+                if (series.Mode.Value == RoundMode.SkateFootball)
+                    headline += "  " + series.BlueGoals.Value + "–" + series.OrangeGoals.Value;
+            }
+            seriesTitle.text = headline;
+            seriesTitle.color = place == 1 ? new Color(1f,.87f,.35f) : Color.white;
+            hud.resultText.text = "";
+            statistics[0].text = final ? local.SeriesPoints.Value.ToString() : "+" + local.LastRoundPoints.Value;
+            statistics[1].text = (final ? local.Kills.Value : local.RoundKills).ToString();
+            statistics[2].text = "+" + local.CoinsEarned.Value;
+
+            for (int i = 0; i < podiumNames.Length && i < podiumTimes.Length; i++)
+            {
+                var winner = sorted.FirstOrDefault(player => (final ? FinalPlace(sorted, player) : player.RoundPlacement.Value) == i + 1);
+                podiumNames[i].text = winner == null ? "—" : Clean(winner.Player.Username.Value.ToString()).ToUpperInvariant();
+                podiumTimes[i].text = winner == null ? "" :
+                    (final ? winner.SeriesPoints.Value : winner.LastRoundPoints.Value) + " PTS";
+            }
+            for (int i = 0; i < resultRows.Length; i++)
+            {
+                var row = resultRows[i];
+                row.Root.gameObject.SetActive(i < sorted.Length);
+                if (i >= sorted.Length) continue;
+                var player = sorted[i];
+                row.Background.sprite = player == local ? theme.selectedRow : theme.row;
+                row.Rank.text = (final ? FinalPlace(sorted, player) : player.RoundPlacement.Value).ToString("00");
+                row.Name.text = Clean(player.Player.Username.Value.ToString()).ToUpperInvariant();
+                row.Value.text = final ? player.SeriesPoints.Value + " PTS" : "+" + player.LastRoundPoints.Value + " PTS";
+                bool combatRound = series.Mode.Value == RoundMode.TrailSurvival || series.Mode.Value == RoundMode.ArenaBattle;
+                row.Tail.text = final ? player.Kills.Value + " K" : combatRound ? player.RoundKills + " K" : player.SeriesPoints.Value + " TOTAL";
+            }
+            int seconds = Mathf.Max(0, Mathf.CeilToInt((float)(series.EndsAt.Value - series.Now)));
+            returnText.text = final ? "MAIN MENU IN " + seconds + "s" : "NEXT ROUND IN " + seconds + "s";
+        }
+
+        public static int FinalPlace(SkateCombat[] sorted, SkateCombat player)
+            => 1 + sorted.Count(p => p.SeriesPoints.Value > player.SeriesPoints.Value ||
+                p.SeriesPoints.Value == player.SeriesPoints.Value && p.RoundWins.Value > player.RoundWins.Value);
 
         static string Clean(string value)=>value.Replace('<','‹').Replace('>','›').Replace('\n',' ').Replace('\r',' ');
         Sprite Digit(int digit)=>theme.digits!=null&&digit>=0&&digit<theme.digits.Length?theme.digits[digit]:null;

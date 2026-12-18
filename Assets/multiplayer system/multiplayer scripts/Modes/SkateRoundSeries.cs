@@ -1,0 +1,611 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using HitBoss.Multiplayer.Skate;
+using HitBoss.Ads;
+using Unity.Collections;
+using Unity.Netcode;
+using UnityEngine;
+
+namespace HitBoss.Multiplayer
+{
+    public enum RoundPhase : byte { Waiting, Playing, Results, Complete }
+
+    public sealed class SkateRoundSeries : NetworkBehaviour
+    {
+        public static SkateRoundSeries Instance { get; private set; }
+        public const int RoundCount = 3;
+        const float Countdown = 3f, Intermission = 7f;
+        const float TrailStartProtection = 3.5f;
+        public RoundArena arenaBattle, trailSurvival, lastManStanding, skateFootball;
+        public Material trailMaterial;
+        public float arenaSeconds = 75, trailSeconds = 75, platformSeconds = 80, footballSeconds = 90;
+        public float finalResultsSeconds = 12;
+
+        public readonly NetworkVariable<RoundMode> Mode = new NetworkVariable<RoundMode>();
+        public readonly NetworkVariable<RoundPhase> Phase = new NetworkVariable<RoundPhase>();
+        public readonly NetworkVariable<int> Round = new NetworkVariable<int>();
+        public readonly NetworkVariable<double> GoAt = new NetworkVariable<double>();
+        public readonly NetworkVariable<double> EndsAt = new NetworkVariable<double>();
+        public readonly NetworkVariable<int> BlueGoals = new NetworkVariable<int>();
+        public readonly NetworkVariable<int> OrangeGoals = new NetworkVariable<int>();
+        public readonly NetworkVariable<Vector3> BallPosition = new NetworkVariable<Vector3>();
+        readonly NetworkVariable<int> dropped = new NetworkVariable<int>();
+        readonly NetworkVariable<int> warning = new NetworkVariable<int>(-1);
+        public readonly NetworkVariable<FixedString512Bytes> Winner = new NetworkVariable<FixedString512Bytes>();
+
+        readonly List<SkateCombat> players = new List<SkateCombat>();
+        readonly List<SkateCombat> active = new List<SkateCombat>();
+        readonly List<RoundTrails.Hit> trailHits = new List<RoundTrails.Hit>();
+        readonly List<SkateCombat> fallen = new List<SkateCombat>();
+        readonly Dictionary<ulong, PlatformHop> platformHops = new Dictionary<ulong, PlatformHop>();
+        readonly Dictionary<ulong, TrailSteering> trailSteering = new Dictionary<ulong, TrailSteering>();
+        static readonly float[] TrailTurnAngles = { 0, -30, 30, -60, 60, -100, 100, 180 };
+        struct TrailSteering { public Vector3 Target; public bool Jump; public double RefreshAt; }
+        sealed class PlatformHop
+        {
+            public int From = -1, To = -1, Previous = -1;
+            public double Next;
+            public bool Launched;
+        }
+        readonly RoundTrails trails = new RoundTrails();
+        readonly FootballTeamAI football = new FootballTeamAI();
+        RoundMode[] order;
+        SkateMatchRules race;
+        RoundArena arena;
+        Transform ball;
+        Rigidbody ballBody;
+        Vector3[] platformStarts;
+        RoundMode presentedMode;
+        bool presented, leaving;
+        int lastWarning = -1;
+        MaterialPropertyBlock warningProperties;
+        float nextBallKick, lastBallSync;
+        double platformAt, nextPlatform, ballLiveAt;
+        double nextTrailSample;
+        int population;
+
+        public bool IsRace => Mode.Value == RoundMode.SkateRace;
+        public bool HasCombat => IsRace || Mode.Value == RoundMode.ArenaBattle;
+        public bool Walking => Mode.Value == RoundMode.LastManStanding;
+        public bool IsSurvival => Walking || Mode.Value == RoundMode.TrailSurvival;
+        public bool ShowsResults => Phase.Value == RoundPhase.Results || Phase.Value == RoundPhase.Complete;
+        public double Now => NetworkManager.ServerTime.Time;
+        public RoundArena Arena => arena;
+
+        public override void OnNetworkSpawn()
+        {
+            Instance = this;
+            race = MatchConnection.Instance?.ActiveRules as SkateMatchRules;
+            if (IsClient && race != null) gameObject.AddComponent<SkateRoundHud>().Bind(this, race);
+        }
+        public override void OnNetworkDespawn()
+        {
+            DestroyArena();
+            if (Instance == this) Instance = null;
+        }
+
+        public static RoundMode[] DrawModes(System.Random random)
+        {
+            var all = (RoundMode[])Enum.GetValues(typeof(RoundMode));
+            for (int i = 0; i < RoundCount; i++)
+            {
+                int next = random.Next(i, all.Length);
+                (all[i], all[next]) = (all[next], all[i]);
+            }
+            return all.Take(RoundCount).ToArray();
+        }
+
+        public void BeginServer()
+        {
+            if (!IsServer || order != null || race == null) return;
+            order = DrawModes(new System.Random(Guid.NewGuid().GetHashCode()));
+            StartRound(1);
+        }
+
+        void StartRound(int index)
+        {
+            CollectPlayers();
+            if (players.Count == 0) { FinishSeries(); return; }
+            players.Sort((a, b) => a.NetworkObjectId.CompareTo(b.NetworkObjectId));
+            Round.Value = index;
+            Mode.Value = order[index - 1];
+            Phase.Value = RoundPhase.Playing;
+            GoAt.Value = Now + Countdown;
+            EndsAt.Value = GoAt.Value + Duration(Mode.Value);
+            population = players.Count;
+            warning.Value = -1;
+            dropped.Value = 0;
+            nextPlatform = GoAt.Value + 5;
+            platformAt = 0;
+            platformHops.Clear();
+            trailSteering.Clear();
+            nextTrailSample = 0;
+            BlueGoals.Value = OrangeGoals.Value = 0;
+            race.ClearRoundObjects();
+            PresentArena();
+
+            // Spread humans across both football teams before filling slots with bots.
+            if (Mode.Value == RoundMode.SkateFootball)
+            {
+                var random = new System.Random();
+                var teams = players.OrderBy(p => p.Player.IsBot.Value).ThenBy(_ => random.Next()).ToArray();
+                for (int i = 0; i < teams.Length; i++) teams[i].RoundTeam.Value = i % 2;
+            }
+
+            int blue = 0, orange = 0;
+            for (int i = 0; i < players.Count; i++)
+            {
+                var player = players[i];
+                int slot = i;
+                if (Mode.Value == RoundMode.SkateFootball)
+                    slot = player.RoundTeam.Value == 0 ? blue++ * 2 : orange++ * 2 + 1;
+                else player.RoundTeam.Value = -1;
+                var pose = IsRace ? race.SpawnPose(slot) : arena.StartPose(slot);
+                player.ResetForRound(pose, GoAt.Value, Walking);
+                if (Mode.Value == RoundMode.TrailSurvival) player.ProtectedUntil.Value = GoAt.Value + TrailStartProtection;
+            }
+            if (IsRace)
+            {
+                race.BeginServerMatch();
+                GoAt.Value = players[0].StartsAt.Value;
+                EndsAt.Value = players[0].RaceClosesAt.Value;
+            }
+            else if (Mode.Value == RoundMode.ArenaBattle) race.BeginArena(GoAt.Value, arena.boxes);
+            else if (Mode.Value == RoundMode.SkateFootball) ResetBall(GoAt.Value);
+        }
+
+        float Duration(RoundMode mode)
+        {
+            switch (mode)
+            {
+                case RoundMode.ArenaBattle: return arenaSeconds;
+                case RoundMode.TrailSurvival: return trailSeconds;
+                case RoundMode.LastManStanding: return platformSeconds;
+                case RoundMode.SkateFootball: return footballSeconds;
+                default: return race.raceTimeoutSeconds;
+            }
+        }
+
+        void CollectPlayers()
+        {
+            players.Clear();
+            foreach (var player in SkateCombat.Players)
+                if (player != null && player.IsSpawned && player.Active) players.Add(player);
+        }
+
+        void FixedUpdate()
+        {
+            if (!IsSpawned || !IsServer || order == null) return;
+            double now = Now;
+            if (Phase.Value == RoundPhase.Results)
+            {
+                if (now >= EndsAt.Value)
+                {
+                    if (Round.Value == RoundCount) FinishSeries();
+                    else StartRound(Round.Value + 1);
+                }
+                return;
+            }
+            if (Phase.Value != RoundPhase.Playing || now < GoAt.Value) return;
+            CollectPlayers();
+            if (IsRace)
+            {
+                if (players.Count > 0) EndsAt.Value = players[0].RaceClosesAt.Value;
+                if (!race.Running) CloseRound();
+                return;
+            }
+            if (arena == null) return;
+            if (now >= EndsAt.Value) { CloseRound(); return; }
+            if (Mode.Value == RoundMode.SkateFootball) UpdateFootball(now);
+            else if (Walking) { UpdatePlatforms(now); UpdatePlatformSurvival(); }
+            else if (Mode.Value == RoundMode.TrailSurvival) UpdateTrailBattle(now);
+        }
+
+        void UpdateTrailBattle(double now)
+        {
+            if (now < nextTrailSample) return;
+            nextTrailSample = nextTrailSample > 0 ? Math.Max(now + .001, nextTrailSample + .05) : now + .05;
+            trails.Sample(players, now, trailHits);
+            foreach (var hit in trailHits)
+            {
+                var owner = players.Find(player => player.NetworkObjectId == hit.Owner);
+                hit.Victim.TrailKnockout(owner, hit.Origin, SafeTrailSpawn(hit.Victim), false);
+            }
+            foreach (var player in players)
+            {
+                var local = player.Position - arena.transform.position;
+                if (!player.Downed.Value && (player.Position.y < arena.Floor - 3 ||
+                    Mathf.Abs(local.x) > arena.halfSize.x + 1 || Mathf.Abs(local.z) > arena.halfSize.y + 1))
+                    player.TrailKnockout(null, player.Position, SafeTrailSpawn(player), true);
+            }
+        }
+
+        Pose SafeTrailSpawn(SkateCombat player)
+        {
+            Pose best = player.RoundSpawn;
+            float bestScore = float.NegativeInfinity;
+            foreach (var start in arena.starts)
+            {
+                var position = start.position;
+                float clearance = 900;
+                foreach (var other in players)
+                    if (other != player && !other.Downed.Value)
+                        clearance = Mathf.Min(clearance, (other.Position - position).sqrMagnitude);
+                var path = position - Vector3.up * .35f;
+                if (trails.Danger(path, path + start.forward * 7, player.NetworkObjectId, Now)) clearance -= 1000;
+                if (clearance <= bestScore) continue;
+                bestScore = clearance;
+                best = new Pose(start.position, start.rotation);
+            }
+            return best;
+        }
+
+        void UpdatePlatformSurvival()
+        {
+            active.Clear();
+            active.AddRange(players.Where(p => !p.HasFinishedRace));
+            fallen.Clear();
+            foreach (var player in active)
+                if (player.Position.y < arena.Floor - 3f) fallen.Add(player);
+            int survivors = active.Count - fallen.Count;
+            foreach (var player in fallen) player.EliminateAt(survivors + 1);
+            if (survivors <= 1 && population > 1) CloseRound();
+        }
+
+        void UpdatePlatforms(double now)
+        {
+            if (warning.Value >= 0)
+            {
+                if (now < platformAt) return;
+                dropped.Value |= 1 << warning.Value;
+                warning.Value = -1;
+                nextPlatform = now + Mathf.Lerp(1.55f, .2f, Mathf.InverseLerp(0, 50, (float)(now - GoAt.Value)));
+                return;
+            }
+            if (now < nextPlatform) return;
+            var remaining = Enumerable.Range(0, arena.platforms.Length).Where(i => !IsDropped(i)).ToArray();
+            if (remaining.Length == 0) return;
+            warning.Value = remaining[UnityEngine.Random.Range(0, remaining.Length)];
+            platformAt = now + (remaining.Length == 1 ? 3 : 1.6);
+        }
+
+        bool IsDropped(int index) => (dropped.Value & (1 << index)) != 0;
+
+        void UpdateFootball(double now)
+        {
+            if (ballBody == null) return;
+            Vector3 position = ballBody.position;
+            football.Plan(players, arena, position, ballBody.linearVelocity, now);
+            if (now < ballLiveAt) return;
+            if (arena.blueGoal.bounds.Contains(position) || arena.orangeGoal.bounds.Contains(position))
+            {
+                // The blue team defends the blue goal.
+                if (arena.blueGoal.bounds.Contains(position)) OrangeGoals.Value++;
+                else BlueGoals.Value++;
+                ResetBall(now + 1.25);
+                return;
+            }
+            if (!arena.PlayArea.Contains(position) || position.y < arena.Floor - 2)
+            {
+                ResetBall(now + .6);
+                return;
+            }
+            if (Time.time >= nextBallKick)
+            {
+                SkateCombat kicker = null;
+                Vector3 kick = Vector3.zero;
+                float reach = 3.6f;
+                foreach (var p in players)
+                {
+                    var delta = position - p.Position; delta.y = 0;
+                    if (!p.CanAct || delta.sqrMagnitude > reach || Mathf.Abs(position.y - p.Position.y) > 2 ||
+                        (p.Player.IsBot.Value && !football.CanKick(p))) continue;
+                    Vector3 speed = p.ThrowMomentum; speed.y = 0;
+                    Vector3 direction = delta.sqrMagnitude > .01f ? delta.normalized : p.Player.movement.transform.forward;
+                    if (Vector3.Dot(speed, direction) < 1.5f && p.SlideSpeed <= 0) continue;
+                    kicker = p;
+                    reach = delta.sqrMagnitude;
+                    var strike = (direction + speed.normalized * .45f).normalized;
+                    kick = strike * Mathf.Clamp(6 + speed.magnitude * .62f + (p.SlideSpeed > 0 ? 7 : 0), 6, 32)
+                        + Vector3.up * (p.SlideSpeed > 0 ? 2 : .45f);
+                }
+                if (kicker != null)
+                {
+                    ballBody.linearVelocity = kicker.Player.IsBot.Value ? football.Kick(kicker, position, players, arena, now) : kick;
+                    football.RegisterTouch(kicker, now);
+                    nextBallKick = Time.time + .16f;
+                }
+            }
+            if (Time.time - lastBallSync >= .05f) { BallPosition.Value = ballBody.position; lastBallSync = Time.time; }
+        }
+
+        void ResetBall(double readyAt)
+        {
+            football.Reset();
+            ballLiveAt = readyAt;
+            nextBallKick = Time.time + .25f;
+            ballBody.linearVelocity = ballBody.angularVelocity = Vector3.zero;
+            ballBody.position = arena.ballStart.position;
+            BallPosition.Value = ballBody.position;
+        }
+
+        void CloseRound()
+        {
+            if (Phase.Value != RoundPhase.Playing) return;
+            CollectPlayers();
+            race.ClearRoundObjects();
+            if (Mode.Value == RoundMode.SkateFootball)
+            {
+                foreach (var p in players)
+                {
+                    bool tie = BlueGoals.Value == OrangeGoals.Value;
+                    bool won = !tie && (p.RoundTeam.Value == 0) == (BlueGoals.Value > OrangeGoals.Value);
+                    Award(p, tie || won ? 1 : 2, tie ? 14 : won ? 20 : 8, won);
+                }
+            }
+            else
+            {
+                var ranked = players.OrderBy(p => RankKey(p)).ThenBy(p => TieKey(p)).ToArray();
+                int place = 1;
+                for (int i = 0; i < ranked.Length; i++)
+                {
+                    if (i > 0 && (RankKey(ranked[i]) != RankKey(ranked[i - 1]) || TieKey(ranked[i]) != TieKey(ranked[i - 1])))
+                        place = i + 1;
+                    int points = population <= 1 ? 20 : Mathf.Clamp(20 - Mathf.RoundToInt((place - 1) * 19f / (population - 1)), 1, 20);
+                    Award(ranked[i], place, points, place == 1);
+                }
+            }
+            Phase.Value = RoundPhase.Results;
+            EndsAt.Value = Now + Intermission;
+        }
+
+        int RankKey(SkateCombat p)
+        {
+            if (Mode.Value == RoundMode.ArenaBattle || Mode.Value == RoundMode.TrailSurvival) return -p.RoundKills;
+            if (IsRace) return p.RacePlace.Value > 0 ? p.RacePlace.Value : int.MaxValue;
+            return p.FinishPlace.Value > 0 ? p.FinishPlace.Value : 1;
+        }
+        int TieKey(SkateCombat p) => Mode.Value == RoundMode.ArenaBattle || Mode.Value == RoundMode.TrailSurvival ? p.RoundDeaths : 0;
+
+        static void Award(SkateCombat p, int place, int points, bool won)
+        {
+            p.RoundPlacement.Value = place;
+            p.LastRoundPoints.Value = points;
+            p.SeriesPoints.Value += points;
+            if (won) p.RoundWins.Value++;
+            p.RoundLocked.Value = true;
+        }
+
+        void FinishSeries()
+        {
+            CollectPlayers();
+            var top = players.OrderByDescending(p => p.SeriesPoints.Value).ThenByDescending(p => p.RoundWins.Value).FirstOrDefault();
+            if (top != null)
+            {
+                var tied = players.Where(p => p.SeriesPoints.Value == top.SeriesPoints.Value && p.RoundWins.Value == top.RoundWins.Value).ToArray();
+                Winner.Value = new FixedString512Bytes(tied.Length == 1 ? top.Player.Username.Value.ToString() : tied.Length + " players tied");
+            }
+            Phase.Value = RoundPhase.Complete;
+            EndsAt.Value = Now + finalResultsSeconds;
+        }
+
+        void Update()
+        {
+            if (!IsSpawned || Round.Value == 0) return;
+            PresentArena();
+            if (arena != null && IsClient)
+            {
+                if (Mode.Value == RoundMode.TrailSurvival && Phase.Value == RoundPhase.Playing && Now >= GoAt.Value)
+                {
+                    var camera = SkateCombatEffects.ViewCamera();
+                    var view = camera != null ? camera.transform.position : arena.transform.position;
+                    trails.Draw(SkateCombat.Players, arena.transform, trailMaterial, view, Now);
+                }
+                else if (Mode.Value == RoundMode.TrailSurvival && ShowsResults) trails.StopDrawing(Now);
+                if (ball != null && !IsServer)
+                    ball.position = (ball.position - BallPosition.Value).sqrMagnitude > 25 ? BallPosition.Value
+                        : Vector3.Lerp(ball.position, BallPosition.Value, 1 - Mathf.Exp(-19 * Time.deltaTime));
+            }
+            if (Phase.Value == RoundPhase.Complete && !leaving && Now >= EndsAt.Value)
+            {
+                var rooms = RoomManager.Instance;
+                if (rooms == null || rooms.Busy) return;
+                leaving = true;
+                LevelPlayAdsManager.Instance?.ShowMatchEndInterstitial();
+                _ = rooms.LeaveAsync();
+            }
+        }
+
+        void PresentArena()
+        {
+            if (presented && presentedMode == Mode.Value) return;
+            DestroyArena();
+            presented = true;
+            presentedMode = Mode.Value;
+            race?.SetRacePresentation(IsRace);
+            var prefab = presentedMode == RoundMode.ArenaBattle ? arenaBattle : presentedMode == RoundMode.TrailSurvival ? trailSurvival
+                : presentedMode == RoundMode.LastManStanding ? lastManStanding : presentedMode == RoundMode.SkateFootball ? skateFootball : null;
+            if (prefab == null) return;
+            arena = Instantiate(prefab);
+            if (Walking) platformStarts = arena.platforms.Select(p => p.localPosition).ToArray();
+            if (presentedMode != RoundMode.SkateFootball) return;
+            ball = Instantiate(arena.ballVisual, arena.ballStart.position, Quaternion.identity, arena.transform).transform;
+            if (IsServer)
+            {
+                ballBody = ball.GetComponent<Rigidbody>();
+                ballBody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            }
+            else
+            {
+                foreach (var c in ball.GetComponentsInChildren<Collider>()) c.enabled = false;
+                var body = ball.GetComponent<Rigidbody>();
+                if (body != null) body.isKinematic = true;
+            }
+        }
+
+        void LateUpdate()
+        {
+            if (arena == null || !Walking || platformStarts == null) return;
+            for (int i = 0; i < platformStarts.Length; i++)
+            {
+                var platform = arena.platforms[i];
+                bool fall = IsDropped(i);
+                var collider = platform.GetComponent<Collider>();
+                if (collider != null && collider.enabled == fall) collider.enabled = !fall;
+                if (fall)
+                {
+                    platform.localPosition += Vector3.down * (13 * Time.deltaTime);
+                    if (platform.localPosition.y < platformStarts[i].y - 16) platform.gameObject.SetActive(false);
+                }
+                else if (i == warning.Value)
+                    platform.localPosition = platformStarts[i] + Vector3.right * (Mathf.Sin(Time.time * 37) * .09f);
+                if (i == warning.Value || i == lastWarning)
+                {
+                    var renderer = platform.GetComponent<Renderer>();
+                    if (renderer == null) continue;
+                    warningProperties ??= new MaterialPropertyBlock();
+                    warningProperties.Clear();
+                    if (i == warning.Value)
+                        warningProperties.SetColor("_BaseColor", Color.Lerp(new Color(.68f,.10f,.10f), new Color(1,.73f,.14f),
+                            Mathf.PingPong(Time.time * 5, 1)));
+                    renderer.SetPropertyBlock(warningProperties);
+                }
+            }
+            lastWarning = warning.Value;
+        }
+
+        void DestroyArena()
+        {
+            trails.Clear();
+            if (arena != null) Destroy(arena.gameObject);
+            arena = null; ball = null; ballBody = null; platformStarts = null; lastWarning = -1;
+        }
+
+        public bool TryBotTarget(SkateCombat bot, out Vector3 target, out bool jump)
+        {
+            target = default; jump = false;
+            if (IsRace || arena == null || Phase.Value != RoundPhase.Playing) return false;
+            Vector3 forward = bot.Player.movement.transform.forward;
+            if (Mode.Value == RoundMode.ArenaBattle)
+            {
+                var enemy = players.Where(p => p != bot && p.CanAct).OrderBy(p => (p.Position - bot.Position).sqrMagnitude).FirstOrDefault();
+                var box = race.RoundBoxes.Where(p => p != null).OrderBy(p => (p.transform.position - bot.Position).sqrMagnitude).FirstOrDefault();
+                target = bot.ItemCount.Value == 0 && box != null && (box.transform.position - bot.Position).sqrMagnitude < 450
+                    ? box.transform.position : enemy != null ? enemy.Position : arena.transform.position;
+                if (enemy != null && (enemy.Position - bot.Position).sqrMagnitude < 85) bot.TryBotAttack(enemy);
+                if ((target - bot.Position).sqrMagnitude < 6) target += Vector3.Cross(Vector3.up, forward) * 5;
+            }
+            else if (Walking)
+            {
+                target = PlatformTarget(bot, out jump);
+            }
+            else
+            {
+                if (Mode.Value != RoundMode.TrailSurvival) return false;
+                TrailBotTarget(bot, forward, out target, out jump);
+            }
+            return true;
+        }
+
+        public bool TryFootballTarget(SkateCombat bot, out Vector3 target, out float speed)
+        {
+            if (football.TryTarget(bot, out target, out speed)) return true;
+            target = bot.Position;
+            speed = 0;
+            return false;
+        }
+
+        void TrailBotTarget(SkateCombat bot, Vector3 forward, out Vector3 target, out bool jump)
+        {
+            double now = Now;
+            ulong id = bot.NetworkObjectId;
+            Vector3 position = bot.Position;
+            if (trailSteering.TryGetValue(id, out var plan) && now < plan.RefreshAt && (plan.Target - position).sqrMagnitude < 196)
+            {
+                target = plan.Target;
+                jump = plan.Jump;
+                return;
+            }
+            target = position + forward * 8;
+            float best = float.NegativeInfinity;
+            var playArea = arena.PlayArea;
+            foreach (float angle in TrailTurnAngles)
+            {
+                var candidate = position + Quaternion.Euler(0, angle, 0) * forward * 8;
+                if (!playArea.Contains(candidate) || trails.Danger(position, candidate, id, now)) continue;
+                float value = -Mathf.Abs(angle) * .09f - (candidate - arena.transform.position).sqrMagnitude * .012f;
+                if (value > best) { best = value; target = candidate; }
+            }
+            jump = float.IsNegativeInfinity(best);
+            if (jump) target = arena.transform.position;
+            trailSteering[id] = new TrailSteering { Target = target, Jump = jump, RefreshAt = now + .12 + (id % 4) * .011 };
+        }
+
+        Vector3 PlatformTarget(SkateCombat bot, out bool jump)
+        {
+            jump = false;
+            if (!platformHops.TryGetValue(bot.NetworkObjectId, out var hop))
+            {
+                hop = new PlatformHop { Next = Now + UnityEngine.Random.Range(.3f, 2f) };
+                platformHops.Add(bot.NetworkObjectId, hop);
+            }
+            if (hop.To >= 0)
+            {
+                var destination = arena.platforms[hop.To].position;
+                if (IsDropped(hop.To) || !hop.Launched && hop.To == warning.Value)
+                    hop.To = -1;
+                else if (PlanarDistance(bot.Position, destination) <= 1.1f && bot.Position.y < arena.Floor + 1.4f)
+                {
+                    hop.Previous = hop.From;
+                    hop.To = -1;
+                    hop.Next = Now + UnityEngine.Random.Range(.45f, 1.45f);
+                    return destination;
+                }
+                else
+                {
+                    var source = arena.platforms[hop.From].position;
+                    var direction = destination - source;
+                    direction.y = 0;
+                    var edge = source + direction.normalized * 1.3f;
+                    hop.Launched |= PlanarDistance(bot.Position, edge) < .6f || IsDropped(hop.From);
+                    jump = hop.Launched;
+                    return jump ? destination : edge;
+                }
+            }
+            int current = -1;
+            float nearest = float.PositiveInfinity;
+            for (int i = 0; i < arena.platforms.Length; i++)
+            {
+                var distance = PlanarDistance(arena.platforms[i].position, bot.Position);
+                if (!IsDropped(i) && distance < nearest) { nearest = distance; current = i; }
+            }
+            if (current < 0) return bot.Position;
+            Vector3 center = arena.platforms[current].position;
+            if (current != warning.Value && Now < hop.Next)
+            {
+                float angle = (float)Now * 2.1f + bot.NetworkObjectId % 13;
+                return center + new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * .55f;
+            }
+            var choices = Enumerable.Range(0, arena.platforms.Length)
+                .Where(i => i != current && i != warning.Value && !IsDropped(i) &&
+                    PlanarDistance(arena.platforms[i].position, center) <= 5.8f)
+                .Select(i => new { Index = i, Cost = (i == hop.Previous ? 2 : 0) +
+                    players.Count(p => p != bot && !p.HasFinishedRace && PlanarDistance(p.Position, arena.platforms[i].position) < 2.5f) * 3 +
+                    platformHops.Values.Count(plan => plan.To == i) * 2 + UnityEngine.Random.value })
+                .OrderBy(candidate => candidate.Cost).FirstOrDefault();
+            if (choices == null) { hop.Next = Now + .4; return center; }
+            hop.From = current;
+            hop.To = choices.Index;
+            hop.Launched = false;
+            return center + (arena.platforms[hop.To].position - center).normalized * 1.3f;
+        }
+
+        static float PlanarDistance(Vector3 a, Vector3 b)
+        {
+            var delta = a - b;
+            delta.y = 0;
+            return delta.magnitude;
+        }
+    }
+}
