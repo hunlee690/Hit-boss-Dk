@@ -60,8 +60,26 @@ public class PlayerCamera : MonoBehaviour
     private Vector3 previousTargetPosition;
     private float smoothedSpeed;
     private float aimBlend, boostBlend;
+    private float blastShake, blastShakeAt;
+    private bool wasOnPodium;
 
     public float RaceSpeedEffect { get; private set; }
+
+    public void ShakeFromBlast(float strength)
+    {
+        blastShake = Mathf.Max(blastShake * .35f, Mathf.Clamp01(strength));
+        blastShakeAt = Time.unscaledTime;
+    }
+
+    void ApplyBlastShake()
+    {
+        float age = Time.unscaledTime - blastShakeAt;
+        if (age >= .48f || blastShake <= 0f) return;
+        float strength = blastShake * Mathf.Pow(1 - age / .48f, 1.65f);
+        float x = Mathf.Sin(age * 78f + .8f), y = Mathf.Sin(age * 99f + 1.2f);
+        transform.position += (transform.right * x + transform.up * y) * (.24f * strength);
+        transform.rotation *= Quaternion.Euler(y * 2.2f * strength, x * 1.8f * strength, x * 2f * strength);
+    }
 
 
     void Start()
@@ -197,12 +215,24 @@ public class PlayerCamera : MonoBehaviour
 
     void LateUpdate()
     {
+        if (HitBoss.Multiplayer.SkateRoundSeries.Instance?.OnPodium == true && TryGetComponent(out Camera podiumCamera))
+        {
+            wasOnPodium = true;
+            RaceSpeedEffect = 0;
+            blastShake = 0;
+            HitBoss.Multiplayer.RoundPodium.CameraView(podiumCamera, out var podiumPosition, out var podiumRotation);
+            transform.SetPositionAndRotation(podiumPosition, podiumRotation);
+            return;
+        }
         if (target == null)
             return;
 
         if (raceChase)
         {
+            if (wasOnPodium && raceCamera != null) raceCamera.fieldOfView = raceFieldOfView;
+            wasOnPodium = false;
             UpdateRaceChase();
+            ApplyBlastShake();
             return;
         }
 

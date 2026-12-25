@@ -139,19 +139,20 @@ public class PlayerController : MonoBehaviour
 
     void Update()
     {
+        bool trail = HitBoss.Multiplayer.SkateRoundSeries.Instance?.Mode.Value == HitBoss.Multiplayer.RoundMode.TrailSurvival;
         if (Keyboard.current != null)
         {
             if (Keyboard.current.nKey.wasPressedThisFrame && GetComponentInParent<HitBoss.Multiplayer.NetworkPlayer>() == null)
                 SetSkateMode(!skateMode);
 
-            if (Keyboard.current.spaceKey.wasPressedThisFrame && grounded && !jumping)
+            if (!trail && Keyboard.current.spaceKey.wasPressedThisFrame && grounded && !jumping)
                 StartJump();
 
         }
 
         if(skateMode)ReadSkateInput();
         else ReadNormalInput();
-        if(HitBoss.Multiplayer.Skate.MobileRaceControls.TakeJump()&&grounded&&!jumping)StartJump();
+        if(HitBoss.Multiplayer.Skate.MobileRaceControls.TakeJump()&&!trail&&grounded&&!jumping)StartJump();
 
         UpdateAnimator();
     }
@@ -178,8 +179,9 @@ public class PlayerController : MonoBehaviour
 
     void ReadNormalInput()
     {
-        float x = HitBoss.Multiplayer.Skate.MobileRaceControls.Steering;
-        float y = HitBoss.Multiplayer.Skate.MobileRaceControls.WalkingInput;
+        var stick = HitBoss.Multiplayer.Skate.MobileRaceControls.WalkingStick;
+        float x = stick.x;
+        float y = stick.y;
 
         var keyboard = Keyboard.current;
         if (keyboard != null)
@@ -211,7 +213,7 @@ public class PlayerController : MonoBehaviour
             desiredDirection.Normalize();
 
         bool moving = desiredDirection.sqrMagnitude > 0.01f;
-        float targetSpeed = moving ? moveSpeed : 0f;
+        float targetSpeed = moving ? moveSpeed * Mathf.Min(1, desiredDirection.magnitude) : 0f;
 
         currentMoveSpeed = Mathf.SmoothDamp(
             currentMoveSpeed,
@@ -247,8 +249,8 @@ public class PlayerController : MonoBehaviour
     {
         skateTurnTarget = 0f;
 
-        if (Keyboard.current?.aKey.isPressed==true) skateTurnTarget = -1f;
-        if (Keyboard.current?.dKey.isPressed==true) skateTurnTarget = 1f;
+        if (Keyboard.current?.aKey.isPressed==true || Keyboard.current?.leftArrowKey.isPressed==true) skateTurnTarget = -1f;
+        if (Keyboard.current?.dKey.isPressed==true || Keyboard.current?.rightArrowKey.isPressed==true) skateTurnTarget = 1f;
         if(HitBoss.Multiplayer.Skate.MobileRaceControls.Steering!=0)skateTurnTarget=HitBoss.Multiplayer.Skate.MobileRaceControls.Steering;
 
         float response = skateTurnTarget == 0f || skateTurnTarget * skateTurn < 0f
@@ -260,9 +262,11 @@ public class PlayerController : MonoBehaviour
     {
         if (rb == null) return;
 
-        bool braking = Keyboard.current != null && Keyboard.current.sKey.isPressed || HitBoss.Multiplayer.Skate.MobileRaceControls.Brake;
+        bool braking = Keyboard.current != null && (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed)
+            || HitBoss.Multiplayer.Skate.MobileRaceControls.Brake;
 
-        float targetSpeed = braking ? -skateReverseSpeed : skateForwardSpeed;
+        bool trail = HitBoss.Multiplayer.SkateRoundSeries.Instance?.Mode.Value == HitBoss.Multiplayer.RoundMode.TrailSurvival;
+        float targetSpeed = braking ? trail ? skateForwardSpeed * .58f : -skateReverseSpeed : skateForwardSpeed;
         float acceleration = braking ? skateBrakeSpeed : skateAcceleration;
 
         skateSpeed = Mathf.MoveTowards(

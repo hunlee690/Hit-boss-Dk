@@ -63,6 +63,8 @@ namespace HitBoss.Multiplayer.Skate
         public bool CanAct => Active && Started && Health.Value > 0 && !Downed.Value && !Finished.Value && !HasFinishedRace &&
             !InputPaused.Value && !RoundLocked.Value;
         public readonly NetworkVariable<bool> RoundLocked = new NetworkVariable<bool>();
+        public readonly NetworkVariable<int> PodiumSlot = new NetworkVariable<int>(-1);
+        bool onPodium;
         public readonly NetworkVariable<int> RoundTeam = new NetworkVariable<int>(-1);
         public readonly NetworkVariable<int> RoundPlacement = new NetworkVariable<int>();
         public readonly NetworkVariable<int> LastRoundPoints = new NetworkVariable<int>();
@@ -183,7 +185,7 @@ namespace HitBoss.Multiplayer.Skate
         void FinishPlaceChanged(int before, int after) => ApplyState();
         void ApplyState()
         {
-            if (!Active || Player == null) return;
+            if (!Active || Player == null || onPodium) return;
             if (!CanAct)
             {
                 localChargeStart = -1f;
@@ -291,13 +293,43 @@ namespace HitBoss.Multiplayer.Skate
         void RoundSpawnRpc(Vector3 position, Quaternion rotation, bool walking)
         {
             if (!Active || Player == null) return;
+            onPodium = false;
             RestoreRoundVisibility();
             if (ragdoll.IsRagdolled) ragdoll.PrepareForRespawn();
             Player.movement.StopImmediately();
             Player.movement.SetSkateMode(!walking);
             MoveToPose(position, rotation);
+            ApplyState();
             if (IsOwner && !Player.IsBot.Value && Player.playerCamera != null)
                 Player.playerCamera.FollowRaceSkater(Player.movement);
+        }
+
+        internal void EnterPodium(Pose pose)
+        {
+            RoundLocked.Value = true;
+            Downed.Value = false;
+            PodiumRpc(pose.position, pose.rotation);
+        }
+
+        [Rpc(SendTo.Everyone)]
+        void PodiumRpc(Vector3 position, Quaternion rotation)
+        {
+            if (!Active || Player == null) return;
+            onPodium = true;
+            RestoreRoundVisibility();
+            if (ragdoll.IsRagdolled) ragdoll.PrepareForRespawn();
+            Player.movement.StopImmediately();
+            Player.movement.SetSkateMode(false);
+            MoveToPose(position, rotation);
+            body.isKinematic = true;
+            Player.RefreshInput();
+        }
+
+        internal void SetPodiumPosition(Vector3 position)
+        {
+            if (!onPodium || body == null) return;
+            if (body.position != position) body.position = position;
+            Player.movement.transform.position = position;
         }
 
         public void EliminateAt(int place)
@@ -463,7 +495,8 @@ namespace HitBoss.Multiplayer.Skate
             if (!IsServer || !CanAct || Now < nextAttack || (action != 0 && action != 2)) return false;
             if (mineSequence || hitPending || action == 2 && ItemCount.Value <= 0) return false;
             var series = SkateRoundSeries.Instance;
-            if (series != null && (!series.HasCombat && action == 2 || series.Walking && action == 0)) return false;
+            if (series != null && (!series.HasCombat && action == 2 ||
+                action == 0 && (series.Walking || series.Mode.Value == RoundMode.TrailSurvival))) return false;
             if (action == 2 && (Item.Value < (int)SkateWeapon.Bomb || Item.Value > (int)SkateWeapon.Shield)) return false;
             if (action == 0 && (Now < StartsAt.Value + OpeningSlideSeconds || Now < SlideReadyAt.Value ||
                 !Player.Skating.Value || !Player.movement.SampleSkateSurface(out _))) return false;

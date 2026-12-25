@@ -15,6 +15,7 @@ namespace HitBoss.Multiplayer.Skate
 
         public Effect hit = new Effect(), knockout = new Effect(), fall = new Effect();
         public Effect bombBlast = new Effect(), mineBlast = new Effect();
+        public Texture2D blastSmokeTexture;
         public Effect pickup = new Effect(), recovery = new Effect();
         public Effect slide = new Effect(), boost = new Effect();
     }

@@ -14,8 +14,7 @@ namespace HitBoss.Multiplayer.Skate
         public bool previewInEditor=true;
         public static MobileRaceControls Instance {get;private set;}
         public static bool Left,Right,Brake,Boost;
-        static bool forward;
-        public static float WalkingInput => (forward ? 1 : 0) - (Brake ? 1 : 0);
+        public static Vector2 WalkingStick { get; internal set; }
         static bool jump;
         static Vector2 look;
         public static float Steering => (Right?1:0)-(Left?1:0);
@@ -23,25 +22,36 @@ namespace HitBoss.Multiplayer.Skate
         public static Vector2 TakeLook(){var value=look;look=Vector2.zero;return value;}
         SkateCombat local;
         MobileRaceButton[] buttons;
-        void Awake(){Instance=this;ResetInput();buttons=actionsRoot.GetComponentsInChildren<MobileRaceButton>(true);}
+        MobileWalkingJoystick joystick;
+        void Awake()
+        {
+            Instance=this;
+            ResetInput();
+            joystick = actionsRoot.GetComponentInChildren<MobileWalkingJoystick>(true);
+            buttons=actionsRoot.GetComponentsInChildren<MobileRaceButton>(true);
+        }
         void Update()
         {
             local=SkateCombat.Players.FirstOrDefault(p=>p!=null&&p.IsSpawned&&p.IsOwner&&!p.Player.IsBot.Value);
             bool visible=(Application.isMobilePlatform||Touchscreen.current!=null||Application.isEditor&&previewInEditor)&&local!=null&&!local.Finished.Value;
             controlsRoot.SetActive(visible);
             if(visible){Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}
-            bool enabled=visible&&local.CanAct&&!local.Player.IsPaused;
-            actionsRoot.SetActive(enabled);
             var series = SkateRoundSeries.Instance;
+            bool enabled=visible&&local.CanAct&&!local.Player.IsPaused&&series?.OnPodium!=true;
+            actionsRoot.SetActive(enabled);
+            bool walking = series != null && series.Walking;
+            bool trail = series != null && series.Mode.Value == RoundMode.TrailSurvival;
+            if (joystick != null && joystick.gameObject.activeSelf != walking) joystick.gameObject.SetActive(walking);
             foreach (var button in buttons)
             {
-                bool show = button.action != MobileRaceButton.Action.Forward || series != null && series.Walking;
-                if (series != null)
-                {
-                    if (button.action == MobileRaceButton.Action.Item) show = series.HasCombat;
-                    if (button.action == MobileRaceButton.Action.Boost) show = !series.Walking;
-                    if (button.action == MobileRaceButton.Action.Slide) show = !series.Walking;
-                }
+                var action = button.action;
+                bool steer = action == MobileRaceButton.Action.Left || action == MobileRaceButton.Action.Right;
+                bool show = action != MobileRaceButton.Action.Forward;
+                if (walking) show = action == MobileRaceButton.Action.WalkingJump;
+                else if (trail) show = steer || action == MobileRaceButton.Action.Brake;
+                else if (action == MobileRaceButton.Action.WalkingJump) show = false;
+                else if (series != null && (action == MobileRaceButton.Action.Item || action == MobileRaceButton.Action.Boost))
+                    show = series.HasCombat;
                 if (button.gameObject.activeSelf != show) button.gameObject.SetActive(show);
             }
             if(!enabled)ResetInput();
@@ -61,14 +71,14 @@ namespace HitBoss.Multiplayer.Skate
         {
             switch(action){case MobileRaceButton.Action.Left:Left=held;break;case MobileRaceButton.Action.Right:Right=held;break;
             case MobileRaceButton.Action.Brake:Brake=held;break;case MobileRaceButton.Action.Boost:Boost=held;break;
-            case MobileRaceButton.Action.Forward:forward=held;break;
-            case MobileRaceButton.Action.Jump:if(held)jump=true;break;
+            case MobileRaceButton.Action.Jump:
+            case MobileRaceButton.Action.WalkingJump:if(held)jump=true;break;
             case MobileRaceButton.Action.Slide:if(held)local?.MobileSlide();break;
             case MobileRaceButton.Action.Item:local?.MobileItem(held);break;
             case MobileRaceButton.Action.Pause:if(held){ResetInput();var menu=FindFirstObjectByType<PauseMenu>();if(menu!=null){if(menu.IsPaused)menu.ResumeMatch();else menu.PauseMatch();}}break;}
         }
         public void Look(Vector2 delta){look+=delta*(1920f/Mathf.Max(1,Screen.width));}
-        public static void ResetInput(){Left=Right=Brake=Boost=jump=forward=false;look=Vector2.zero;}
+        public static void ResetInput(){Left=Right=Brake=Boost=jump=false;look=WalkingStick=Vector2.zero;}
         void OnApplicationFocus(bool focus){if(!focus)ResetInput();}
         void OnDisable(){ResetInput();if(Instance==this)Instance=null;}
     }

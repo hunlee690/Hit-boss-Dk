@@ -374,6 +374,9 @@ namespace HitBoss.Multiplayer.Skate
             }
         }
         public override void BeginServerMatch()
+            => BeginRace(NetworkManager.Singleton.ServerTime.Time + CountdownSeconds);
+
+        public void BeginRace(double startsAt)
         {
             raceRound = true;
             SetRoundBoxes(racePickupPoints);
@@ -381,7 +384,7 @@ namespace HitBoss.Multiplayer.Skate
                 throw new System.InvalidOperationException("The race needs a route, item-box positions, and reward settings.");
             racers.Clear(); departed.Clear(); nextStandings = 0;
             Running = true;
-            startTime = NetworkManager.Singleton.ServerTime.Time + CountdownSeconds;
+            startTime = startsAt;
             raceDeadline = startTime + raceTimeoutSeconds;
             finishCount = 0;
             foreach (var player in SkateCombat.Players)
@@ -866,7 +869,7 @@ namespace HitBoss.Multiplayer.Skate
         {
             var local = SkateCombat.Players.FirstOrDefault(p => p.IsOwner && !p.Player.IsBot.Value);
             if (local == null || hud == null) return;
-            if (SkateRoundSeries.Instance?.ShowsResults == true)
+            if (SkateRoundSeries.Instance?.OnPodium == true)
             {
                 foreach (var label in new[] { hud.healthText, hud.timerText, hud.throwableText, hud.rankingText })
                     if (label != null) label.gameObject.SetActive(false);

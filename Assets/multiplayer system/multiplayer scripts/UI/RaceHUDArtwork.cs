@@ -19,19 +19,20 @@ namespace HitBoss.Multiplayer.Skate
         [SerializeField] Row[] standings, resultRows;
         [SerializeField] Material textMaterial;
         TMP_Text seriesTitle, seriesPointsLabel;
-        [SerializeField,Range(4f,30f)] float standingsMoveSpeed=12f;
         const int VisibleStandings=10;
         bool raceRound = true;
         public void SetRaceRound(bool value) { raceRound = value; }
-        readonly Dictionary<ulong,Row> standingsByRacer=new Dictionary<ulong,Row>();
-        readonly HashSet<Row> visibleStandingRows=new HashSet<Row>();
-        Vector2[] standingSlotMin,standingSlotMax;
+        readonly Dictionary<ulong,int> previousStanding = new Dictionary<ulong,int>(VisibleStandings);
         public Material TextMaterial => textMaterial;
         [System.Serializable] sealed class Row
         {
             public RectTransform Root;
             public UnityEngine.UI.Image Background;
             public TMP_Text Rank, Name, Value, Tail;
+            [System.NonSerialized] public TMP_Text[] Labels;
+            [System.NonSerialized] public Vector2[] Rest;
+            [System.NonSerialized] public ulong Racer = ulong.MaxValue;
+            [System.NonSerialized] public float Slide, ChangedAt;
         }
 
         public void Bind(MatchHUD sceneHud,SkateMatchRules match)
@@ -191,50 +192,54 @@ namespace HitBoss.Multiplayer.Skate
 
         void CacheStandingSlots()
         {
-            if(standings==null)return;
-            int count=Mathf.Min(VisibleStandings,standings.Length);
-            standingSlotMin=new Vector2[count];standingSlotMax=new Vector2[count];
-            for(int i=0;i<count;i++)
+            if (standings == null) return;
+            for (int i = 0; i < Mathf.Min(VisibleStandings, standings.Length); i++)
             {
-                standingSlotMin[i]=standings[i].Root.anchorMin;
-                standingSlotMax[i]=standings[i].Root.anchorMax;
+                var row = standings[i];
+                row.Labels = new[] { row.Rank, row.Name, row.Value, row.Tail };
+                row.Rest = new Vector2[row.Labels.Length];
+                for (int j = 0; j < row.Labels.Length; j++)
+                    if (row.Labels[j] != null) row.Rest[j] = row.Labels[j].rectTransform.anchoredPosition;
+                row.Racer = ulong.MaxValue;
             }
-            standingsByRacer.Clear();
+            previousStanding.Clear();
+        }
+
+        void Update()
+        {
+            if (!raceRound || standings == null || standingsRoot == null || !standingsRoot.gameObject.activeInHierarchy) return;
+            for (int i = 0; i < Mathf.Min(VisibleStandings, standings.Length); i++)
+            {
+                var row = standings[i];
+                if (row.Slide == 0) continue;
+                float progress = Mathf.Clamp01((Time.unscaledTime - row.ChangedAt) / .13f);
+                Vector2 offset = Vector2.up * Mathf.SmoothStep(row.Slide, 0, progress);
+                for (int j = 0; j < row.Labels.Length; j++)
+                    if (row.Labels[j] != null) row.Labels[j].rectTransform.anchoredPosition = row.Rest[j] + offset;
+                if (progress == 1f) row.Slide = 0f;
+            }
         }
 
         void AnimateStandings(SkateCombat[] racers,SkateCombat player)
         {
-            if(standings==null||standingSlotMin==null||standingSlotMin.Length==0)CacheStandingSlots();
-            if(standings==null||standingSlotMin==null)return;
-
-            var racerIds=new HashSet<ulong>(racers.Select(r=>r.NetworkObjectId));
-            foreach(var id in standingsByRacer.Keys.Where(id=>!racerIds.Contains(id)).ToArray())standingsByRacer.Remove(id);
-
-            var usedRows=new HashSet<Row>(standingsByRacer.Values);
-            for(int i=0;i<racers.Length&&i<standings.Length;i++)
-            {
-                ulong id=racers[i].NetworkObjectId;
-                if(standingsByRacer.ContainsKey(id))continue;
-                var free=standings.FirstOrDefault(row=>!usedRows.Contains(row));
-                if(free==null)break;
-                standingsByRacer[id]=free;usedRows.Add(free);
-            }
-
-            visibleStandingRows.Clear();
-            int visibleCount=Mathf.Min(VisibleStandings,Mathf.Min(racers.Length,standingSlotMin.Length));
-            float blend=1f-Mathf.Exp(-standingsMoveSpeed*Time.unscaledDeltaTime);
+            if (standings == null || standings.Length == 0) return;
+            if (standings[0].Labels == null) CacheStandingSlots();
+            int visibleCount = Mathf.Min(VisibleStandings, Mathf.Min(racers.Length, standings.Length));
             for(int i=0;i<visibleCount;i++)
             {
                 var racer=racers[i];
-                if(!standingsByRacer.TryGetValue(racer.NetworkObjectId,out var row))continue;
-                bool wasVisible=row.Root.gameObject.activeSelf;
-                if(!wasVisible)row.Root.gameObject.SetActive(true);
-                visibleStandingRows.Add(row);
-
-                row.Root.anchorMin=wasVisible?Vector2.Lerp(row.Root.anchorMin,standingSlotMin[i],blend):standingSlotMin[i];
-                row.Root.anchorMax=wasVisible?Vector2.Lerp(row.Root.anchorMax,standingSlotMax[i],blend):standingSlotMax[i];
-                row.Root.anchoredPosition=Vector2.zero;row.Root.sizeDelta=Vector2.zero;
-                row.Root.SetSiblingIndex(i);
+                var row=standings[i];
+                row.Root.gameObject.SetActive(true);
+                if (row.Racer != racer.NetworkObjectId)
+                {
+                    row.Racer = racer.NetworkObjectId;
+                    float step = Mathf.Min(3, row.Root.rect.height * .18f);
+                    float direction = previousStanding.TryGetValue(row.Racer, out int last) ? Mathf.Sign(i - last) : -1;
+                    row.Slide = previousStanding.Count == 0 ? 0 : direction * step;
+                    row.ChangedAt = Time.unscaledTime;
+                    for (int j = 0; j < row.Labels.Length; j++)
+                        if (row.Labels[j] != null) row.Labels[j].rectTransform.anchoredPosition = row.Rest[j] + Vector2.up * row.Slide;
+                }
 
                 bool mine=racer==player;
                 row.Background.sprite=mine?theme.selectedRow:theme.row;
@@ -244,8 +249,10 @@ namespace HitBoss.Multiplayer.Skate
                 row.Value.text=racer.Kills.Value+" K";
                 row.Tail.text=racer.HasFinishedRace?"DONE":racer.Finished.Value?"DNF":"LAP "+Mathf.Min(racer.CompletedLaps.Value+1,rules.RequiredLaps)+"/"+rules.RequiredLaps;
             }
-            foreach(var row in standings)
-                if(!visibleStandingRows.Contains(row)&&row.Root.gameObject.activeSelf)row.Root.gameObject.SetActive(false);
+            for (int i = visibleCount; i < standings.Length; i++)
+                if (standings[i].Root.gameObject.activeSelf) standings[i].Root.gameObject.SetActive(false);
+            previousStanding.Clear();
+            for (int i = 0; i < visibleCount; i++) previousStanding[racers[i].NetworkObjectId] = i;
         }
 
         public void Results(SkateCombat player,SkateRaceResult[] rows,int secondsToMenu)

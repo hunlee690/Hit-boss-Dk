@@ -9,13 +9,15 @@ using UnityEngine;
 
 namespace HitBoss.Multiplayer
 {
-    public enum RoundPhase : byte { Waiting, Playing, Results, Complete }
+    public enum RoundPhase : byte { Waiting, Playing, Results, Complete, Intro }
 
     public sealed class SkateRoundSeries : NetworkBehaviour
     {
         public static SkateRoundSeries Instance { get; private set; }
         public const int RoundCount = 3;
-        const float Countdown = 3f, Intermission = 7f;
+        const float OpeningBeat = 1.2f, Countdown = 3f, Intermission = 8.5f;
+        public const float PodiumRevealDelay = 1.65f;
+        const float ResultsPanelDelay = 3.65f;
         const float TrailStartProtection = 3.5f;
         public RoundArena arenaBattle, trailSurvival, lastManStanding, skateFootball;
         public Material trailMaterial;
@@ -41,7 +43,7 @@ namespace HitBoss.Multiplayer
         readonly Dictionary<ulong, PlatformHop> platformHops = new Dictionary<ulong, PlatformHop>();
         readonly Dictionary<ulong, TrailSteering> trailSteering = new Dictionary<ulong, TrailSteering>();
         static readonly float[] TrailTurnAngles = { 0, -30, 30, -60, 60, -100, 100, 180 };
-        struct TrailSteering { public Vector3 Target; public bool Jump; public double RefreshAt; }
+        struct TrailSteering { public Vector3 Target; public double RefreshAt; }
         sealed class PlatformHop
         {
             public int From = -1, To = -1, Previous = -1;
@@ -70,6 +72,10 @@ namespace HitBoss.Multiplayer
         public bool Walking => Mode.Value == RoundMode.LastManStanding;
         public bool IsSurvival => Walking || Mode.Value == RoundMode.TrailSurvival;
         public bool ShowsResults => Phase.Value == RoundPhase.Results || Phase.Value == RoundPhase.Complete;
+        public bool OnPodium => Phase.Value == RoundPhase.Intro || ShowsResults;
+        public float PodiumTime => Phase.Value == RoundPhase.Complete ? Intermission :
+            Mathf.Max(0, Intermission - (float)(EndsAt.Value - Now));
+        public bool ShowResultsPanel => Phase.Value == RoundPhase.Complete || ShowsResults && PodiumTime >= ResultsPanelDelay;
         public double Now => NetworkManager.ServerTime.Time;
         public RoundArena Arena => arena;
 
@@ -77,6 +83,7 @@ namespace HitBoss.Multiplayer
         {
             Instance = this;
             race = MatchConnection.Instance?.ActiveRules as SkateMatchRules;
+            gameObject.AddComponent<RoundPodium>().Bind(this, race != null ? race.SceneHud?.timerText?.font : null);
             if (IsClient && race != null) gameObject.AddComponent<SkateRoundHud>().Bind(this, race);
         }
         public override void OnNetworkDespawn()
@@ -100,6 +107,9 @@ namespace HitBoss.Multiplayer
         {
             if (!IsServer || order != null || race == null) return;
             order = DrawModes(new System.Random(Guid.NewGuid().GetHashCode()));
+            CollectPlayers();
+            players.Sort((a, b) => a.NetworkObjectId.CompareTo(b.NetworkObjectId));
+            for (int i = 0; i < players.Count; i++) players[i].PodiumSlot.Value = i;
             StartRound(1);
         }
 
@@ -110,9 +120,19 @@ namespace HitBoss.Multiplayer
             players.Sort((a, b) => a.NetworkObjectId.CompareTo(b.NetworkObjectId));
             Round.Value = index;
             Mode.Value = order[index - 1];
-            Phase.Value = RoundPhase.Playing;
-            GoAt.Value = Now + Countdown;
+            GoAt.Value = Now + OpeningBeat + Countdown;
             EndsAt.Value = GoAt.Value + Duration(Mode.Value);
+            Phase.Value = RoundPhase.Intro;
+            race.ClearRoundObjects();
+            foreach (var player in players)
+                player.EnterPodium(RoundPodium.PoseFor(player.PodiumSlot.Value, RoundPodium.LevelHeight));
+        }
+
+        void BeginChallenge()
+        {
+            CollectPlayers();
+            players.Sort((a, b) => a.NetworkObjectId.CompareTo(b.NetworkObjectId));
+            Phase.Value = RoundPhase.Playing;
             population = players.Count;
             warning.Value = -1;
             dropped.Value = 0;
@@ -147,9 +167,7 @@ namespace HitBoss.Multiplayer
             }
             if (IsRace)
             {
-                race.BeginServerMatch();
-                GoAt.Value = players[0].StartsAt.Value;
-                EndsAt.Value = players[0].RaceClosesAt.Value;
+                race.BeginRace(GoAt.Value);
             }
             else if (Mode.Value == RoundMode.ArenaBattle) race.BeginArena(GoAt.Value, arena.boxes);
             else if (Mode.Value == RoundMode.SkateFootball) ResetBall(GoAt.Value);
@@ -178,6 +196,11 @@ namespace HitBoss.Multiplayer
         {
             if (!IsSpawned || !IsServer || order == null) return;
             double now = Now;
+            if (Phase.Value == RoundPhase.Intro)
+            {
+                if (now >= GoAt.Value) BeginChallenge();
+                return;
+            }
             if (Phase.Value == RoundPhase.Results)
             {
                 if (now >= EndsAt.Value)
@@ -356,8 +379,10 @@ namespace HitBoss.Multiplayer
                     Award(ranked[i], place, points, place == 1);
                 }
             }
-            Phase.Value = RoundPhase.Results;
             EndsAt.Value = Now + Intermission;
+            Phase.Value = RoundPhase.Results;
+            foreach (var player in players)
+                player.EnterPodium(RoundPodium.PoseFor(player.PodiumSlot.Value, RoundPodium.LevelHeight));
         }
 
         int RankKey(SkateCombat p)
@@ -419,6 +444,7 @@ namespace HitBoss.Multiplayer
 
         void PresentArena()
         {
+            if (Phase.Value != RoundPhase.Playing) return;
             if (presented && presentedMode == Mode.Value) return;
             DestroyArena();
             presented = true;
@@ -503,7 +529,7 @@ namespace HitBoss.Multiplayer
             else
             {
                 if (Mode.Value != RoundMode.TrailSurvival) return false;
-                TrailBotTarget(bot, forward, out target, out jump);
+                target = TrailBotTarget(bot, forward);
             }
             return true;
         }
@@ -516,18 +542,14 @@ namespace HitBoss.Multiplayer
             return false;
         }
 
-        void TrailBotTarget(SkateCombat bot, Vector3 forward, out Vector3 target, out bool jump)
+        Vector3 TrailBotTarget(SkateCombat bot, Vector3 forward)
         {
             double now = Now;
             ulong id = bot.NetworkObjectId;
             Vector3 position = bot.Position;
             if (trailSteering.TryGetValue(id, out var plan) && now < plan.RefreshAt && (plan.Target - position).sqrMagnitude < 196)
-            {
-                target = plan.Target;
-                jump = plan.Jump;
-                return;
-            }
-            target = position + forward * 8;
+                return plan.Target;
+            Vector3 target = arena.transform.position;
             float best = float.NegativeInfinity;
             var playArea = arena.PlayArea;
             foreach (float angle in TrailTurnAngles)
@@ -537,9 +559,8 @@ namespace HitBoss.Multiplayer
                 float value = -Mathf.Abs(angle) * .09f - (candidate - arena.transform.position).sqrMagnitude * .012f;
                 if (value > best) { best = value; target = candidate; }
             }
-            jump = float.IsNegativeInfinity(best);
-            if (jump) target = arena.transform.position;
-            trailSteering[id] = new TrailSteering { Target = target, Jump = jump, RefreshAt = now + .12 + (id % 4) * .011 };
+            trailSteering[id] = new TrailSteering { Target = target, RefreshAt = now + .12 + (id % 4) * .011 };
+            return target;
         }
 
         Vector3 PlatformTarget(SkateCombat bot, out bool jump)

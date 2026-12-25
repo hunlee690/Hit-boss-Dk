@@ -27,15 +27,16 @@ namespace HitBoss.Multiplayer
             pause = FindFirstObjectByType<PauseMenu>(FindObjectsInactive.Include);
             root = CreateRect("Round HUD", template.transform.parent, Vector2.zero, Vector2.one);
             var theme = race.uiTheme;
-            status = Plate(root, "Round status", new Vector2(.32f, .71f), new Vector2(.68f, .84f), theme?.abilityPanel);
-            header = Label(template, status, "Round information", new Vector2(.07f,.16f), new Vector2(.93f,.84f), 30);
-            intro = Plate(root, "Round announcement", new Vector2(.25f,.45f), new Vector2(.75f,.72f), theme?.titleBanner);
+            status = Plate(root, "Round status", new Vector2(.365f, .895f), new Vector2(.635f, .966f), theme?.abilityPanel);
+            header = Label(template, status, "Round information", new Vector2(.07f,.15f), new Vector2(.93f,.85f), 24);
+            intro = Plate(root, "Round announcement", new Vector2(.31f,.815f), new Vector2(.69f,.98f), theme?.titleBanner);
             intro.gameObject.SetActive(false);
             intro.gameObject.AddComponent<UIEntrance>();
-            announcement = Label(template, intro, "Round number", new Vector2(.14f,.48f), new Vector2(.86f,.91f), 70);
+            announcement = Label(template, intro, "Round number", new Vector2(.14f,.48f), new Vector2(.86f,.91f), 49);
             announcement.color = new Color(1,.85f,.25f);
-            modeName = Label(template, intro, "Round mode", new Vector2(.14f,.15f), new Vector2(.86f,.48f), 36);
-            countdown = RaceHUDArtwork.Picture("Countdown", root, null, new Vector2(.45f,.28f), new Vector2(.55f,.45f));
+            modeName = Label(template, intro, "Round mode", new Vector2(.14f,.15f), new Vector2(.86f,.48f), 27);
+            countdown = RaceHUDArtwork.Picture("Countdown", root, null, new Vector2(.45f,.06f), new Vector2(.55f,.215f));
+            countdown.preserveAspect = true;
             countdown.enabled = false;
         }
 
@@ -45,12 +46,16 @@ namespace HitBoss.Multiplayer
             refreshAt = Time.unscaledTime + .1f;
             bool visible = pause == null || !pause.IsPaused;
             root.gameObject.SetActive(visible);
-            if (!visible) return;
+            var panel = race.SceneHud.endPanel;
+            if (!visible)
+            {
+                if (panel != null) panel.SetActive(false);
+                return;
+            }
             var players = SkateCombat.Players.Where(p => p != null && p.IsSpawned).ToArray();
             var local = players.FirstOrDefault(p => p.IsOwner && !p.Player.IsBot.Value);
             if (local == null) return;
-            bool results = series.ShowsResults;
-            var panel = race.SceneHud.endPanel;
+            bool results = series.ShowResultsPanel;
             if (panel != null && panel.activeSelf != results) panel.SetActive(results);
             int seconds = Mathf.Max(0, Mathf.CeilToInt((float)(series.EndsAt.Value - series.Now)));
             string name = RoundArena.Title(series.Mode.Value);
@@ -94,16 +99,27 @@ namespace HitBoss.Multiplayer
                 lastRound = series.Round.Value;
             }
             double untilGo = series.GoAt.Value - series.Now;
-            bool announce = untilGo > -.75;
+            bool staging = series.Phase.Value == RoundPhase.Intro;
+            bool reveal = series.Phase.Value == RoundPhase.Results;
+            bool announce = staging || reveal;
             intro.gameObject.SetActive(announce);
-            status.gameObject.SetActive(!announce && !series.IsRace);
+            bool go = !announce && untilGo > -.65;
+            status.gameObject.SetActive(!announce && !go && !series.IsRace);
             countdown.enabled = false;
-            if (announce)
+            if (reveal)
+            {
+                announcement.text = "ROUND " + series.Round.Value + " COMPLETE";
+                modeName.text = series.PodiumTime >= SkateRoundSeries.PodiumRevealDelay
+                    ? "#" + Mathf.Max(1, local.RoundPlacement.Value) + "   •   +" + local.LastRoundPoints.Value + " POINTS"
+                    : name.ToUpperInvariant();
+                return;
+            }
+            if (staging || go)
             {
                 announcement.text = "ROUND " + series.Round.Value;
                 modeName.text = name.ToUpperInvariant();
                 var theme = race.uiTheme;
-                if (theme != null)
+                if (theme != null && (!staging || untilGo <= 3.0))
                 {
                     int digit = Mathf.Clamp(Mathf.CeilToInt((float)untilGo), 1, 3);
                     countdown.sprite = untilGo > 0 ? theme.digits[digit] : theme.go;
@@ -113,21 +129,24 @@ namespace HitBoss.Multiplayer
             }
             string detail = "";
             if (series.Mode.Value == RoundMode.SkateFootball)
-                detail = "BLUE " + series.BlueGoals.Value + "  –  " + series.OrangeGoals.Value + " ORANGE   •   " + seconds + "s\n" +
-                    (local.RoundTeam.Value == 0 ? "YOU ARE BLUE" : "YOU ARE ORANGE");
+            {
+                bool blue = local.RoundTeam.Value == 0;
+                detail = (blue ? "BLUE " + series.BlueGoals.Value + " – " + series.OrangeGoals.Value :
+                    "ORANGE " + series.OrangeGoals.Value + " – " + series.BlueGoals.Value) + " · " + seconds + "s";
+            }
             else if (series.Mode.Value == RoundMode.ArenaBattle || series.Mode.Value == RoundMode.TrailSurvival)
             {
                 detail = local.RoundKills + " KNOCKOUTS   •   " + seconds + "s";
                 if (series.Mode.Value == RoundMode.TrailSurvival)
                 {
-                    if (local.Downed.Value) detail += "\nRESPAWNING";
-                    else if (local.IsProtected) detail += "\nTRAIL ARMS IN " +
-                        Mathf.CeilToInt((float)(local.ProtectedUntil.Value - series.Now)) + "s";
+                    if (local.Downed.Value) detail = "RESPAWNING · " + seconds + "s";
+                    else if (local.IsProtected) detail = "SAFE " +
+                        Mathf.CeilToInt((float)(local.ProtectedUntil.Value - series.Now)) + "s · " + seconds + "s LEFT";
                 }
             }
             else if (series.Walking)
-                detail = (local.HasFinishedRace ? "OUT  •  PLACEMENT " + local.FinishPlace.Value + "   •   " : "") +
-                    players.Count(p => !p.HasFinishedRace) + " LEFT   •   " + seconds + "s";
+                detail = (local.HasFinishedRace ? "#" + local.FinishPlace.Value + " OUT · " :
+                    players.Count(p => !p.HasFinishedRace) + " LEFT · ") + seconds + "s";
             header.text = detail;
         }
 
@@ -156,6 +175,7 @@ namespace HitBoss.Multiplayer
             label.enableAutoSizing = true;
             label.fontSizeMin = size / 2; label.fontSizeMax = size; label.fontSize = size;
             label.alignment = TextAlignmentOptions.Center;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
             label.fontStyle = FontStyles.Bold;
             label.richText = false;
             label.raycastTarget = false;

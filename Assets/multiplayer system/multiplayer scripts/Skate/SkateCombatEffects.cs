@@ -7,6 +7,7 @@ namespace HitBoss.Multiplayer.Skate
     public static class SkateCombatEffects
     {
         static Material particleMaterial;
+        static Material smokeMaterial;
         static Material trailMaterial;
         static AudioClip pickupSound;
         static SkateVfxSettings vfx;
@@ -156,6 +157,20 @@ namespace HitBoss.Multiplayer.Skate
 
         public static void SpawnExplosion(Vector3 position, bool mine)
         {
+            if (!mine && SkateRoundSeries.Instance?.OnPodium != true)
+            {
+                foreach (var player in SkateCombat.Players)
+                {
+                    if (player == null || !player.IsSpawned || !player.IsOwner || player.Player.IsBot.Value) continue;
+                    float distance = Vector3.Distance(player.Position, position);
+                    if (distance < 22f)
+                    {
+                        float strength = 1f - Mathf.InverseLerp(3f, 22f, distance);
+                        player.Player.playerCamera?.ShakeFromBlast(strength * strength);
+                    }
+                    break;
+                }
+            }
             if(!AllowEffect(position,70f))return;
             if (SpawnImported(vfx != null ? (mine ? vfx.mineBlast : vfx.bombBlast) : null, position + Vector3.up * .2f))
             {
@@ -172,15 +187,15 @@ namespace HitBoss.Multiplayer.Skate
                 position + Vector3.up * .2f,
                 hot,
                 smokeColor,
-                mine ? 22 : 28,
-                mine ? 7f : 8.5f,
-                .18f,
-                mine ? .85f : 1.1f,
+                mine ? 22 : 40,
+                mine ? 8f : 13f,
+                mine ? .25f : .52f,
+                mine ? .85f : 1.25f,
                 .22f);
             ParticleSystem.ShapeModule burstShape = burst.shape;
             burstShape.shapeType = ParticleSystemShapeType.Sphere;
             burstShape.radius = .22f;
-            RestartBurst(burst, mine ? 22 : 28);
+            RestartBurst(burst, mine ? 22 : 40);
 
             ParticleSystem sparks = CreateParticles(
                 "Blast Sparks",
@@ -202,25 +217,63 @@ namespace HitBoss.Multiplayer.Skate
 
         static void SpawnBlastSmoke(Vector3 position, bool mine)
         {
+            int count = mine ? 14 : 25;
             ParticleSystem smoke = CreateParticles(
                 "Blast Smoke",
-                position + Vector3.up * .35f,
-                new Color(.32f, .29f, .27f, .38f),
-                new Color(.08f, .08f, .08f, 0f),
-                mine ? 8 : 10,
-                mine ? 2.2f : 2.8f,
-                mine ? .4f : .5f,
-                mine ? 1f : 1.2f,
-                -.12f);
+                position + Vector3.up * .68f,
+                new Color(.61f, .55f, .5f, .88f),
+                new Color(.32f, .3f, .29f, 0f),
+                count, mine ? 2.3f : 3.5f, mine ? 2.1f : 4.6f,
+                mine ? 1.65f : 2.55f, -.1f);
+            var main = smoke.main;
+            main.startRotation = new ParticleSystem.MinMaxCurve(0, Mathf.PI * 2);
+            var size = smoke.sizeOverLifetime;
+            size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0, .3f, 1, 1.25f));
+            var smokeTexture = vfx != null ? vfx.blastSmokeTexture : null;
+            if (smokeTexture != null)
+            {
+                if (smokeMaterial == null)
+                    smokeMaterial = new Material(Shader.Find("Sprites/Default"))
+                        { name = "Blast smoke particles", hideFlags = HideFlags.HideAndDontSave };
+                if (smokeMaterial.mainTexture != smokeTexture) smokeMaterial.mainTexture = smokeTexture;
+                smoke.GetComponent<ParticleSystemRenderer>().sharedMaterial = smokeMaterial;
+            }
             ParticleSystem.ShapeModule smokeShape = smoke.shape;
             smokeShape.shapeType = ParticleSystemShapeType.Sphere;
-            smokeShape.radius = mine ? .35f : .48f;
+            smokeShape.radius = mine ? .4f : 1.1f;
             ParticleSystem.NoiseModule smokeNoise = smoke.noise;
             smokeNoise.enabled = true;
             smokeNoise.strength = .45f;
             smokeNoise.frequency = .35f;
             smokeNoise.scrollSpeed = .2f;
-            RestartBurst(smoke, mine ? 8 : 10);
+            RestartBurst(smoke, count);
+        }
+
+        internal static void SpawnPodiumConfetti(Vector3 position)
+        {
+            const int count = 38;
+            var confetti = CreateParticles("Podium confetti", position, Color.white, Color.white,
+                count, 7.5f, .19f, 2.5f, .42f);
+            var main = confetti.main;
+            var colors = new Gradient();
+            colors.SetKeys(new[]
+            {
+                new GradientColorKey(new Color(1,.81f,.13f), 0),
+                new GradientColorKey(new Color(1,.28f,.56f), .33f),
+                new GradientColorKey(new Color(.15f,.9f,1), .66f),
+                new GradientColorKey(new Color(.64f,.38f,1), 1)
+            }, new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(1, 1) });
+            main.startColor = new ParticleSystem.MinMaxGradient(colors) { mode = ParticleSystemGradientMode.RandomColor };
+            main.startRotation = new ParticleSystem.MinMaxCurve(0, Mathf.PI * 2);
+            var shape = confetti.shape;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = 40;
+            shape.radius = .3f;
+            confetti.transform.rotation = Quaternion.Euler(-90, 0, 0);
+            var spin = confetti.rotationOverLifetime;
+            spin.enabled = true;
+            spin.z = new ParticleSystem.MinMaxCurve(-6f, 6f);
+            RestartBurst(confetti, count);
         }
 
         public static void AttachGroundTrail(Transform player, ulong networkId, bool bot)
