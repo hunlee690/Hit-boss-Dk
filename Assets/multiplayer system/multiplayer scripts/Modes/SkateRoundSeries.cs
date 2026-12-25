@@ -42,8 +42,8 @@ namespace HitBoss.Multiplayer
         readonly List<SkateCombat> fallen = new List<SkateCombat>();
         readonly Dictionary<ulong, PlatformHop> platformHops = new Dictionary<ulong, PlatformHop>();
         readonly Dictionary<ulong, TrailSteering> trailSteering = new Dictionary<ulong, TrailSteering>();
-        static readonly float[] TrailTurnAngles = { 0, -30, 30, -60, 60, -100, 100, 180 };
-        struct TrailSteering { public Vector3 Target; public double RefreshAt; }
+        static readonly float[] TrailTurnAngles = { 0, -24, 24, -48, 48, -76, 76, -110, 110, 160, -160 };
+        struct TrailSteering { public Vector3 Direction; public float Pace; public double RefreshAt; }
         sealed class PlatformHop
         {
             public int From = -1, To = -1, Previous = -1;
@@ -51,6 +51,7 @@ namespace HitBoss.Multiplayer
             public bool Launched;
         }
         readonly RoundTrails trails = new RoundTrails();
+        readonly BattleBotAI battle = new BattleBotAI();
         readonly FootballTeamAI football = new FootballTeamAI();
         RoundMode[] order;
         SkateMatchRules race;
@@ -140,6 +141,7 @@ namespace HitBoss.Multiplayer
             platformAt = 0;
             platformHops.Clear();
             trailSteering.Clear();
+            battle.Clear();
             nextTrailSample = 0;
             BlueGoals.Value = OrangeGoals.Value = 0;
             race.ClearRoundObjects();
@@ -248,17 +250,19 @@ namespace HitBoss.Multiplayer
         {
             Pose best = player.RoundSpawn;
             float bestScore = float.NegativeInfinity;
+            double now = Now;
             foreach (var start in arena.starts)
             {
                 var position = start.position;
-                float clearance = 900;
+                float clearanceSquared = 32f * 32f;
                 foreach (var other in players)
                     if (other != player && !other.Downed.Value)
-                        clearance = Mathf.Min(clearance, (other.Position - position).sqrMagnitude);
+                        clearanceSquared = Mathf.Min(clearanceSquared, (other.Position - position).sqrMagnitude);
                 var path = position - Vector3.up * .35f;
-                if (trails.Danger(path, path + start.forward * 7, player.NetworkObjectId, Now)) clearance -= 1000;
-                if (clearance <= bestScore) continue;
-                bestScore = clearance;
+                float score = Mathf.Sqrt(clearanceSquared) - Vector3.Distance(player.Position, position) * .065f;
+                if (trails.Danger(path, path + start.forward * 11f, player.NetworkObjectId, now)) score -= 80f;
+                if (score <= bestScore) continue;
+                bestScore = score;
                 best = new Pose(start.position, start.rotation);
             }
             return best;
@@ -299,8 +303,14 @@ namespace HitBoss.Multiplayer
         {
             if (ballBody == null) return;
             Vector3 position = ballBody.position;
-            football.Plan(players, arena, position, ballBody.linearVelocity, now);
+            Vector3 ballVelocity = ballBody.isKinematic ? Vector3.zero : ballBody.linearVelocity;
+            football.Plan(players, arena, position, ballVelocity, now);
             if (now < ballLiveAt) return;
+            if (ballBody.isKinematic)
+            {
+                ballBody.isKinematic = false;
+                ballBody.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            }
             if (arena.blueGoal.bounds.Contains(position) || arena.orangeGoal.bounds.Contains(position))
             {
                 // The blue team defends the blue goal.
@@ -326,7 +336,8 @@ namespace HitBoss.Multiplayer
                         (p.Player.IsBot.Value && !football.CanKick(p))) continue;
                     Vector3 speed = p.ThrowMomentum; speed.y = 0;
                     Vector3 direction = delta.sqrMagnitude > .01f ? delta.normalized : p.Player.movement.transform.forward;
-                    if (Vector3.Dot(speed, direction) < 1.5f && p.SlideSpeed <= 0) continue;
+                    if (p.SlideSpeed <= 0 && (Vector3.Dot(speed, direction) < 1.5f ||
+                        Vector3.Dot(speed - ballVelocity, direction) < .85f)) continue;
                     kicker = p;
                     reach = delta.sqrMagnitude;
                     var strike = (direction + speed.normalized * .45f).normalized;
@@ -335,9 +346,18 @@ namespace HitBoss.Multiplayer
                 }
                 if (kicker != null)
                 {
-                    ballBody.linearVelocity = kicker.Player.IsBot.Value ? football.Kick(kicker, position, players, arena, now) : kick;
+                    bool bot = kicker.Player.IsBot.Value;
+                    if (bot)
+                    {
+                        Vector3 contact = kick;
+                        contact.y = 0;
+                        kick = football.Kick(kicker, position, contact.normalized, players, arena, now);
+                    }
+                    // Rolling momentum carries through a strike, especially on glancing dribbles.
+                    Vector3 outgoing = Vector3.Lerp(ballVelocity, kick, bot ? .84f : .9f);
+                    ballBody.AddForce(outgoing - ballVelocity, ForceMode.VelocityChange);
                     football.RegisterTouch(kicker, now);
-                    nextBallKick = Time.time + .16f;
+                    nextBallKick = Time.time + (bot ? .24f : .17f);
                 }
             }
             if (Time.time - lastBallSync >= .05f) { BallPosition.Value = ballBody.position; lastBallSync = Time.time; }
@@ -348,8 +368,11 @@ namespace HitBoss.Multiplayer
             football.Reset();
             ballLiveAt = readyAt;
             nextBallKick = Time.time + .25f;
-            ballBody.linearVelocity = ballBody.angularVelocity = Vector3.zero;
+            if (!ballBody.isKinematic) ballBody.linearVelocity = ballBody.angularVelocity = Vector3.zero;
+            ballBody.collisionDetectionMode = CollisionDetectionMode.Discrete;
+            ballBody.isKinematic = true;
             ballBody.position = arena.ballStart.position;
+            ballBody.rotation = Quaternion.identity;
             BallPosition.Value = ballBody.position;
         }
 
@@ -508,59 +531,115 @@ namespace HitBoss.Multiplayer
             arena = null; ball = null; ballBody = null; platformStarts = null; lastWarning = -1;
         }
 
-        public bool TryBotTarget(SkateCombat bot, out Vector3 target, out bool jump)
+        public bool TryBotTarget(SkateCombat bot, out Vector3 target, out bool jump, out float pace)
         {
             target = default; jump = false;
+            pace = 0;
             if (IsRace || arena == null || Phase.Value != RoundPhase.Playing) return false;
-            Vector3 forward = bot.Player.movement.transform.forward;
-            if (Mode.Value == RoundMode.ArenaBattle)
+            switch (Mode.Value)
             {
-                var enemy = players.Where(p => p != bot && p.CanAct).OrderBy(p => (p.Position - bot.Position).sqrMagnitude).FirstOrDefault();
-                var box = race.RoundBoxes.Where(p => p != null).OrderBy(p => (p.transform.position - bot.Position).sqrMagnitude).FirstOrDefault();
-                target = bot.ItemCount.Value == 0 && box != null && (box.transform.position - bot.Position).sqrMagnitude < 450
-                    ? box.transform.position : enemy != null ? enemy.Position : arena.transform.position;
-                if (enemy != null && (enemy.Position - bot.Position).sqrMagnitude < 85) bot.TryBotAttack(enemy);
-                if ((target - bot.Position).sqrMagnitude < 6) target += Vector3.Cross(Vector3.up, forward) * 5;
+                case RoundMode.ArenaBattle:
+                    battle.Target(bot, players, arena, Now, out target, out pace);
+                    return true;
+                case RoundMode.SkateFootball:
+                    if (!football.TryTarget(bot, out target, out pace)) target = bot.Position;
+                    return true;
+                case RoundMode.LastManStanding:
+                    target = PlatformTarget(bot, out jump);
+                    return true;
+                case RoundMode.TrailSurvival:
+                    var plan = TrailBotPlan(bot);
+                    target = bot.Position + plan.Direction * 10f;
+                    pace = plan.Pace;
+                    return true;
+                default:
+                    return false;
             }
-            else if (Walking)
+        }
+
+        internal bool RecoverArenaBot(SkateCombat bot)
+        {
+            if (!IsServer || !bot.CanAct || arena == null) return false;
+            if (Mode.Value == RoundMode.TrailSurvival)
             {
-                target = PlatformTarget(bot, out jump);
+                bot.RepositionStuckBot(SafeTrailSpawn(bot));
+                trailSteering.Remove(bot.NetworkObjectId);
+                return true;
             }
-            else
+            if (Mode.Value != RoundMode.ArenaBattle) return false;
+            Transform best = null;
+            float distance = float.PositiveInfinity;
+            foreach (var start in arena.starts)
             {
-                if (Mode.Value != RoundMode.TrailSurvival) return false;
-                target = TrailBotTarget(bot, forward);
+                float delta = (bot.Position - start.position).sqrMagnitude;
+                if (delta >= distance || delta < 25f) continue;
+                bool occupied = false;
+                foreach (var other in players)
+                    if (other != bot && other.CanAct && (start.position - other.Position).sqrMagnitude < 64f)
+                    { occupied = true; break; }
+                if (occupied) continue;
+                best = start;
+                distance = delta;
             }
+            if (best == null) return false;
+            bot.RepositionStuckBot(new Pose(best.position, best.rotation));
             return true;
         }
 
-        public bool TryFootballTarget(SkateCombat bot, out Vector3 target, out float speed)
-        {
-            if (football.TryTarget(bot, out target, out speed)) return true;
-            target = bot.Position;
-            speed = 0;
-            return false;
-        }
-
-        Vector3 TrailBotTarget(SkateCombat bot, Vector3 forward)
+        TrailSteering TrailBotPlan(SkateCombat bot)
         {
             double now = Now;
             ulong id = bot.NetworkObjectId;
+            if (trailSteering.TryGetValue(id, out var cached) && now < cached.RefreshAt) return cached;
+
             Vector3 position = bot.Position;
-            if (trailSteering.TryGetValue(id, out var plan) && now < plan.RefreshAt && (plan.Target - position).sqrMagnitude < 196)
-                return plan.Target;
-            Vector3 target = arena.transform.position;
+            Vector3 forward = bot.Player.movement.transform.forward;
+            forward.y = 0;
+            forward.Normalize();
+            float cruise = bot.Player.movement.skateForwardSpeed;
+            float look = Mathf.Clamp(bot.ThrowMomentum.magnitude * .8f, 11f, 19f);
+            Vector3 focus = arena.transform.position;
+            float nearest = 64f * 64f;
+            foreach (var other in players)
+            {
+                if (other == bot || !other.CanAct || other.IsProtected) continue;
+                Vector3 offset = other.Position - position;
+                float distance = offset.sqrMagnitude;
+                if (distance < 9f || distance >= nearest || Vector3.Dot(offset, forward) < -5f) continue;
+                nearest = distance;
+                focus = arena.KeepInside(other.Position + Vector3.ClampMagnitude(other.ThrowMomentum * .65f, 10f));
+            }
+            Vector3 seek = focus - position;
+            seek.y = 0;
+            seek.Normalize();
+            Vector3 direction = Vector3.zero;
+            float pace = cruise * .58f;
             float best = float.NegativeInfinity;
             var playArea = arena.PlayArea;
             foreach (float angle in TrailTurnAngles)
             {
-                var candidate = position + Quaternion.Euler(0, angle, 0) * forward * 8;
-                if (!playArea.Contains(candidate) || trails.Danger(position, candidate, id, now)) continue;
-                float value = -Mathf.Abs(angle) * .09f - (candidate - arena.transform.position).sqrMagnitude * .012f;
-                if (value > best) { best = value; target = candidate; }
+                float turn = Mathf.Abs(angle);
+                var heading = Quaternion.Euler(0, angle, 0) * forward;
+                var entry = Quaternion.Euler(0, Mathf.Clamp(angle * .5f, -38f, 38f), 0) * forward;
+                float approach = turn > 75 ? 2.7f : look * .42f;
+                Vector3 corner = position + entry * approach;
+                Vector3 end = corner + heading * (look - approach);
+                if (!playArea.Contains(end)) continue;
+                bool hazard = trails.Danger(position, corner, id, now) || trails.Danger(corner, end, id, now);
+                float value = Vector3.Dot(heading, seek) * 4.2f - turn * .035f;
+                if (hazard) value -= 40f;
+                if (value <= best || arena.ObstacleDistance(position, entry, approach) < approach ||
+                    arena.ObstacleDistance(corner, heading, look - approach) < look - approach) continue;
+                best = value;
+                direction = heading;
+                pace = cruise * (hazard ? .58f : Mathf.Lerp(1, .58f, Mathf.InverseLerp(25, 105, turn)));
             }
-            trailSteering[id] = new TrailSteering { Target = target, RefreshAt = now + .12 + (id % 4) * .011 };
-            return target;
+            if (direction == Vector3.zero && cached.Direction != Vector3.zero)
+                direction = cached.Direction;
+            if (direction == Vector3.zero) direction = seek == Vector3.zero ? forward : seek;
+            var plan = new TrailSteering { Direction = direction, Pace = pace, RefreshAt = now + .14 + (id % 5) * .011 };
+            trailSteering[id] = plan;
+            return plan;
         }
 
         Vector3 PlatformTarget(SkateCombat bot, out bool jump)

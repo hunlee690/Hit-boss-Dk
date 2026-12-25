@@ -132,7 +132,7 @@ namespace HitBoss.Multiplayer
             {
                 bool blue = local.RoundTeam.Value == 0;
                 detail = (blue ? "BLUE " + series.BlueGoals.Value + " – " + series.OrangeGoals.Value :
-                    "ORANGE " + series.OrangeGoals.Value + " – " + series.BlueGoals.Value) + " · " + seconds + "s";
+                    "PINK " + series.OrangeGoals.Value + " – " + series.BlueGoals.Value) + " · " + seconds + "s";
             }
             else if (series.Mode.Value == RoundMode.ArenaBattle || series.Mode.Value == RoundMode.TrailSurvival)
             {

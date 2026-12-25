@@ -413,7 +413,6 @@ namespace HitBoss.Multiplayer.Skate
             pickupPoints = points;
             boxSlots = points == null ? System.Array.Empty<BoxSlot>() : points.Select(_ => new BoxSlot()).ToArray();
         }
-        public IEnumerable<SkateNetworkItem> RoundBoxes => boxSlots.Select(slot => slot.Item);
         public void ClearRoundObjects()
         {
             Running = false;
