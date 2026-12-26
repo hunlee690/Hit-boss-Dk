@@ -77,7 +77,7 @@ MonoBehaviour:
   trailSurvival: {fileID: 1336806718115947079, guid: a087b9958b2a2194eafe98efe68916e9, type: 3}
   lastManStanding: {fileID: 5459120255652561438, guid: 64ce0166bbce2cc4fba874fc0e59090e, type: 3}
   skateFootball: {fileID: 3416431194592585259, guid: a694ed7a2c2db63458f4931a3e88156e, type: 3}
-  trailMaterial: {fileID: 2100000, guid: ecac4655eb03f634fa0268d227b3140d, type: 2}
+  trailMaterial: {fileID: 2100000, guid: 10571025cbee79d49814cfb8afecc9c4, type: 2}
   arenaSeconds: 75
   trailSeconds: 75
   platformSeconds: 80

@@ -62,6 +62,7 @@ public class PlayerCamera : MonoBehaviour
     private float aimBlend, boostBlend;
     private float blastShake, blastShakeAt;
     private bool wasOnPodium;
+    private float podiumShotStarted;
 
     public float RaceSpeedEffect { get; private set; }
 
@@ -217,10 +218,12 @@ public class PlayerCamera : MonoBehaviour
     {
         if (HitBoss.Multiplayer.SkateRoundSeries.Instance?.OnPodium == true && TryGetComponent(out Camera podiumCamera))
         {
+            if (!wasOnPodium) podiumShotStarted = Time.unscaledTime;
             wasOnPodium = true;
             RaceSpeedEffect = 0;
             blastShake = 0;
-            HitBoss.Multiplayer.RoundPodium.CameraView(podiumCamera, out var podiumPosition, out var podiumRotation);
+            HitBoss.Multiplayer.RoundPodium.CameraView(podiumCamera, Time.unscaledTime - podiumShotStarted,
+                out var podiumPosition, out var podiumRotation);
             transform.SetPositionAndRotation(podiumPosition, podiumRotation);
             return;
         }

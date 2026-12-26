@@ -4,14 +4,20 @@ namespace HitBoss.Multiplayer
 {
     public sealed class PlayerAppearance : MonoBehaviour
     {
+        static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
+        static readonly int LegacyColor = Shader.PropertyToID("_Color");
         public PlayerController movement;
         public PlayerCustomizationManager.CategoryData head, body, bag, skates;
         GameObject[] equippedSkates;
         NetworkPlayer networkPlayer;
+        public Color BodyTint { get; private set; } = Color.white;
+
         public void Apply(NetworkLoadout value)
         {
             if (!value.initialized) return;
-            ApplyCategory(head, value.head); ApplyCategory(body, value.body); ApplyCategory(bag, value.bag);
+            ApplyCategory(head, value.head);
+            BodyTint = ReadBodyTint(ApplyCategory(body, value.body));
+            ApplyCategory(bag, value.bag);
             int skateIndex = value.skates;
             if (skates?.items != null && (skateIndex < 0 || skateIndex >= skates.items.Length))
             {
@@ -23,6 +29,22 @@ namespace HitBoss.Multiplayer
             movement.SetCustomizationSkatePreview(null, false);
             movement.SetEquippedSkate(selected);
         }
+
+        static Color ReadBodyTint(GameObject[] selected)
+        {
+            if (selected != null)
+                foreach (var item in selected)
+                {
+                    if (item == null) continue;
+                    var renderer = item.GetComponentInChildren<Renderer>(true);
+                    var material = renderer != null ? renderer.sharedMaterial : null;
+                    if (material == null) continue;
+                    if (material.HasProperty(BaseColor)) return material.GetColor(BaseColor);
+                    if (material.HasProperty(LegacyColor)) return material.GetColor(LegacyColor);
+                }
+            return Color.white;
+        }
+
         void Start()
         {
             networkPlayer = GetComponent<NetworkPlayer>();

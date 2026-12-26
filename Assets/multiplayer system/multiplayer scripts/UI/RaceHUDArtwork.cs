@@ -317,7 +317,7 @@ namespace HitBoss.Multiplayer.Skate
                 headline = place == 1 ? "CONGRATULATIONS!\nYOU WON THE MATCH" : "MATCH COMPLETE\nWINNER: " + Clean(series.Winner.Value.ToString());
             else
             {
-                string placement = place > 0 ? "  •  " + SkateRaceFeedback.Ordinal(place).ToUpperInvariant() + " PLACE" : "";
+                string placement = place > 0 ? "  •  #" + place + " OVERALL" : "";
                 headline = "ROUND " + series.Round.Value + placement + "\n" + RoundArena.Title(series.Mode.Value).ToUpperInvariant();
                 if (series.Mode.Value == RoundMode.SkateFootball)
                     headline += "  " + series.BlueGoals.Value + "–" + series.OrangeGoals.Value;
@@ -331,10 +331,10 @@ namespace HitBoss.Multiplayer.Skate
 
             for (int i = 0; i < podiumNames.Length && i < podiumTimes.Length; i++)
             {
-                var winner = sorted.FirstOrDefault(player => (final ? FinalPlace(sorted, player) : player.RoundPlacement.Value) == i + 1);
+                var winner = sorted.FirstOrDefault(player => SeriesStandings.Place(sorted, player) == i + 1);
                 podiumNames[i].text = winner == null ? "—" : Clean(winner.Player.Username.Value.ToString()).ToUpperInvariant();
                 podiumTimes[i].text = winner == null ? "" :
-                    (final ? winner.SeriesPoints.Value : winner.LastRoundPoints.Value) + " PTS";
+                    winner.SeriesPoints.Value + " PTS";
             }
             for (int i = 0; i < resultRows.Length; i++)
             {
@@ -343,19 +343,15 @@ namespace HitBoss.Multiplayer.Skate
                 if (i >= sorted.Length) continue;
                 var player = sorted[i];
                 row.Background.sprite = player == local ? theme.selectedRow : theme.row;
-                row.Rank.text = (final ? FinalPlace(sorted, player) : player.RoundPlacement.Value).ToString("00");
+                row.Rank.text = SeriesStandings.Place(sorted, player).ToString("00");
                 row.Name.text = Clean(player.Player.Username.Value.ToString()).ToUpperInvariant();
-                row.Value.text = final ? player.SeriesPoints.Value + " PTS" : "+" + player.LastRoundPoints.Value + " PTS";
+                row.Value.text = player.SeriesPoints.Value + " PTS";
                 bool combatRound = series.Mode.Value == RoundMode.TrailSurvival || series.Mode.Value == RoundMode.ArenaBattle;
-                row.Tail.text = final ? player.Kills.Value + " K" : combatRound ? player.RoundKills + " K" : player.SeriesPoints.Value + " TOTAL";
+                row.Tail.text = final ? player.Kills.Value + " K" : combatRound ? player.RoundKills + " K" : "+" + player.LastRoundPoints.Value + " PTS";
             }
             int seconds = Mathf.Max(0, Mathf.CeilToInt((float)(series.EndsAt.Value - series.Now)));
             returnText.text = final ? "MAIN MENU IN " + seconds + "s" : "NEXT ROUND IN " + seconds + "s";
         }
-
-        public static int FinalPlace(SkateCombat[] sorted, SkateCombat player)
-            => 1 + sorted.Count(p => p.SeriesPoints.Value > player.SeriesPoints.Value ||
-                p.SeriesPoints.Value == player.SeriesPoints.Value && p.RoundWins.Value > player.RoundWins.Value);
 
         static string Clean(string value)=>value.Replace('<','‹').Replace('>','›').Replace('\n',' ').Replace('\r',' ');
         Sprite Digit(int digit)=>theme.digits!=null&&digit>=0&&digit<theme.digits.Length?theme.digits[digit]:null;

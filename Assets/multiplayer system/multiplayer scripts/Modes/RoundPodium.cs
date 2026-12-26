@@ -47,12 +47,18 @@ namespace HitBoss.Multiplayer
         internal static Pose PoseFor(int slot, float height)
             => new Pose(Tile(slot) + Vector3.up * (height + .92f), FaceAudience);
 
-        internal static void CameraView(Camera camera, out Vector3 position, out Quaternion rotation)
+        internal static float HeightFor(int rank, int population)
+            => rank == 0 ? LevelHeight : Mathf.Lerp(3.35f, .38f, (rank - 1f) / Mathf.Max(1, population - 1));
+
+        internal static void CameraView(Camera camera, float seconds, out Vector3 position, out Quaternion rotation)
         {
             const float fieldOfView = 43f;
             float fit = Mathf.Max(1f, 1.35f / Mathf.Max(.45f, camera.aspect));
-            Vector3 focus = Stage + Vector3.up * 1.6f;
-            position = focus + new Vector3(0, 24f, -22f) * fit;
+            float pushIn = Mathf.SmoothStep(0, 1, Mathf.Clamp01(seconds / 2.25f));
+            float orbit = 16f * Mathf.Sin(seconds * .68f - .9f);
+            Vector3 focus = Stage + Vector3.up * 1.8f;
+            var offset = new Vector3(0, Mathf.Lerp(19.6f, 18.2f, pushIn), -Mathf.Lerp(28f, 24.8f, pushIn));
+            position = focus + Quaternion.Euler(0, orbit, 0) * offset * fit;
             rotation = Quaternion.LookRotation(focus - position);
             camera.fieldOfView = fieldOfView;
         }
@@ -71,19 +77,26 @@ namespace HitBoss.Multiplayer
 
             bool results = series.ShowsResults;
             float time = series.PodiumTime;
-            float rise = results
-                ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.5f, SkateRoundSeries.PodiumRevealDelay, time))
-                : Mathf.SmoothStep(1, 0, 1f - Mathf.Clamp01((float)(series.GoAt.Value - series.Now - 3f) / 1.2f));
-            bool ranked = results && time >= SkateRoundSeries.PodiumRevealDelay;
+            float rise = results ? Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.5f, SkateRoundSeries.PodiumRevealDelay, time)) : 1f;
+            bool revealed = results && time >= SkateRoundSeries.PodiumRevealDelay;
+            bool hasPreviousStanding = series.Round.Value > 1;
+            bool footballDraw = series.Mode.Value == RoundMode.SkateFootball && series.BlueGoals.Value == series.OrangeGoals.Value;
+            var players = SkateCombat.Players;
+            int population = 0;
+            foreach (var player in players)
+                if (player != null && player.IsSpawned && player.Active) population++;
             int bursts = 0;
-            foreach (var player in SkateCombat.Players)
+            foreach (var player in players)
             {
-                if (player == null || !player.IsSpawned) continue;
+                if (player == null || !player.IsSpawned || !player.Active) continue;
                 int slot = player.PodiumSlot.Value;
                 if (slot < 0 || slot >= BlockCount) continue;
-                int rank = player.RoundPlacement.Value;
-                float standing = rank == 0 ? LevelHeight : Mathf.Lerp(3.35f, .38f, (rank - 1) / 19f);
-                float height = Mathf.Lerp(LevelHeight, standing, rise);
+                int rank = results || hasPreviousStanding ? SeriesStandings.Place(players, player) : 0;
+                int previous = results && hasPreviousStanding && !revealed
+                    ? SeriesStandings.Place(players, player, true, footballDraw) : 0;
+                float height = results && !revealed
+                    ? Mathf.Lerp(HeightFor(previous, population), HeightFor(rank, population), rise)
+                    : HeightFor(rank, population);
                 var pose = PoseFor(slot, height);
                 player.SetPodiumPosition(pose.position);
                 if (stage == null) continue;
@@ -91,8 +104,8 @@ namespace HitBoss.Multiplayer
                 seenFrame[slot] = Time.frameCount;
                 if (!blocks[slot].gameObject.activeSelf) blocks[slot].gameObject.SetActive(true);
                 blocks[slot].position = Tile(slot) + Vector3.up * height;
-                ApplyRank(slot, ranked ? rank : 0);
-                if (ranked && !celebrated && rank >= 1 && rank <= 3 && bursts < 3)
+                ApplyRank(slot, results && !revealed ? previous : rank);
+                if (revealed && !celebrated && rank >= 1 && rank <= 3 && bursts < 3)
                 {
                     SkateCombatEffects.SpawnPodiumConfetti(pose.position + Vector3.up * .55f);
                     bursts++;
@@ -101,7 +114,7 @@ namespace HitBoss.Multiplayer
             for (int slot = 0; slot < BlockCount; slot++)
                 if (blocks[slot] != null && seenFrame[slot] != Time.frameCount)
                     blocks[slot].gameObject.SetActive(false);
-            if (ranked || !results) celebrated = ranked;
+            if (revealed || !results) celebrated = revealed;
         }
 
         void Build()

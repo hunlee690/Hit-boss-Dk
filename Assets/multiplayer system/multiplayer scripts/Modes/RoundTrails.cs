@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using HitBoss.Multiplayer.Skate;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace HitBoss.Multiplayer
 {
@@ -11,6 +12,7 @@ namespace HitBoss.Multiplayer
         const float OwnGrace = .45f;
         const float CellSize = 4f;
         const float MinStepSquared = .09f;
+        const float SparkDistanceSquared = 58f * 58f;
         internal struct Hit { public SkateCombat Victim; public ulong Owner; public Vector3 Origin; }
         sealed class Segment
         {
@@ -21,9 +23,13 @@ namespace HitBoss.Multiplayer
         }
         sealed class TrailVisual
         {
-            public TrailRenderer Renderer;
+            public TrailRibbon Ribbon;
+            public ParticleSystem Sparks;
+            public Color Tint;
+            public Vector3 TravelDirection;
             public int Frame;
-            public double ReuseAt;
+            public double StartedAt, LastMoved, ReuseAt;
+            public bool SparkEmission;
         }
 
         readonly Queue<Segment> segments = new Queue<Segment>();
@@ -35,6 +41,7 @@ namespace HitBoss.Multiplayer
         readonly Queue<TrailVisual> fadingVisuals = new Queue<TrailVisual>();
         readonly Stack<TrailVisual> visualPool = new Stack<TrailVisual>();
         readonly List<ulong> staleVisuals = new List<ulong>();
+        Material ribbonMaterial;
         int query;
 
         public void Sample(IReadOnlyList<SkateCombat> players, double now, List<Hit> hits)
@@ -183,32 +190,47 @@ namespace HitBoss.Multiplayer
             while (fadingVisuals.Count > 0 && fadingVisuals.Peek().ReuseAt <= now)
             {
                 var old = fadingVisuals.Dequeue();
-                old.Renderer.Clear();
-                old.Renderer.gameObject.SetActive(false);
+                old.Ribbon.Clear();
+                old.Sparks.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                old.Ribbon.Transform.gameObject.SetActive(false);
                 visualPool.Push(old);
             }
+            foreach (var fading in fadingVisuals)
+                fading.Ribbon.Refresh(fading.Tint, now, (fading.Ribbon.Position - viewpoint).sqrMagnitude < SparkDistanceSquared);
             int frame = Time.frameCount;
             foreach (var player in players)
             {
                 if (player == null || !CanEmit(player)) continue;
                 ulong id = player.NetworkObjectId;
                 Vector3 position = player.Position - Vector3.up * .35f;
+                var appearance = player.Player != null ? player.Player.appearance : null;
+                Color tint = appearance != null ? appearance.BodyTint : Color.white;
+                tint.a = 1;
                 if (visuals.TryGetValue(id, out var visual) &&
-                    (visual.Renderer.transform.position - position).sqrMagnitude > 36f)
+                    (visual.Ribbon.Position - position).sqrMagnitude > 36f)
                 {
                     Retire(id, now);
                     visual = null;
                 }
                 if (visual == null)
                 {
-                    visual = GetVisual(root, material, id, position);
+                    visual = GetVisual(root, material, tint, position, now);
                     visuals[id] = visual;
                 }
+                else if (visual.Tint != tint) ApplyTint(visual, tint);
                 visual.Frame = frame;
-                var trail = visual.Renderer;
-                float step = (position - viewpoint).sqrMagnitude < 32f * 32f ? .65f : 1.3f;
-                if (trail.minVertexDistance != step) trail.minVertexDistance = step;
-                trail.transform.position = position;
+                Vector3 movement = position - visual.Ribbon.Position;
+                float viewDistance = (position - viewpoint).sqrMagnitude;
+                if (movement.sqrMagnitude > .0004f)
+                {
+                    visual.LastMoved = now;
+                    visual.TravelDirection = movement.normalized;
+                }
+                visual.Ribbon.Move(position, tint, now, viewDistance < SparkDistanceSquared);
+                bool emit = now - visual.StartedAt >= .12 && now - visual.LastMoved < .16 && viewDistance < SparkDistanceSquared;
+                if (visual.SparkEmission != emit) SetSparkEmission(visual, emit);
+                if (emit)
+                    visual.Sparks.transform.position = position - visual.TravelDirection * 3.2f + Vector3.up * .55f;
             }
             staleVisuals.Clear();
             foreach (var entry in visuals)
@@ -216,41 +238,85 @@ namespace HitBoss.Multiplayer
             foreach (ulong id in staleVisuals) Retire(id, now);
         }
 
-        TrailVisual GetVisual(Transform root, Material material, ulong id, Vector3 position)
+        TrailVisual GetVisual(Transform root, Material material, Color tint, Vector3 position, double now)
         {
             TrailVisual visual;
             if (visualPool.Count > 0) visual = visualPool.Pop();
             else
             {
-                var item = new GameObject("Survival trail");
-                item.transform.SetParent(root);
-                var renderer = item.AddComponent<TrailRenderer>();
-                renderer.sharedMaterial = material;
-                renderer.time = Lifetime;
-                renderer.widthMultiplier = .58f;
-                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                renderer.receiveShadows = false;
-                renderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
-                visual = new TrailVisual { Renderer = renderer };
+                if (ribbonMaterial == null)
+                {
+                    ribbonMaterial = new Material(material != null ? material : SkateCombatEffects.EffectMaterial())
+                        { name = "Double-sided Survival Trail", hideFlags = HideFlags.DontSave };
+                    ribbonMaterial.SetFloat("_Cull", (float)CullMode.Off);
+                }
+                var ribbon = new TrailRibbon(root, ribbonMaterial, Lifetime);
+                visual = new TrailVisual { Ribbon = ribbon, Sparks = CreateSparks(ribbon.Transform) };
             }
-            var trail = visual.Renderer;
-            trail.transform.position = position;
-            trail.Clear();
-            var color = Color.HSVToRGB(Mathf.Repeat((id % 97) * .618034f, 1), .68f, 1);
-            var gradient = new Gradient();
-            gradient.SetKeys(new[] { new GradientColorKey(color, 0), new GradientColorKey(color, 1) },
-                new[] { new GradientAlphaKey(.94f, 0), new GradientAlphaKey(.94f, .83f), new GradientAlphaKey(0, 1) });
-            trail.colorGradient = gradient;
-            trail.gameObject.SetActive(true);
-            trail.emitting = true;
+            visual.Ribbon.Reset(position, now);
+            visual.StartedAt = now;
+            visual.LastMoved = double.NegativeInfinity;
+            visual.Sparks.transform.position = position;
+            ApplyTint(visual, tint);
+            visual.Sparks.Play(false);
             return visual;
+        }
+
+        static void ApplyTint(TrailVisual visual, Color tint)
+        {
+            visual.Tint = tint;
+            var main = visual.Sparks.main;
+            main.startColor = new ParticleSystem.MinMaxGradient(tint, Color.Lerp(tint, Color.white, .32f));
+        }
+
+        static ParticleSystem CreateSparks(Transform parent)
+        {
+            var item = new GameObject("Trail sparks");
+            item.transform.SetParent(parent, false);
+            var sparks = item.AddComponent<ParticleSystem>();
+            sparks.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = sparks.main;
+            main.playOnAwake = false;
+            main.loop = true;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(.42f, .8f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(.85f, 2.4f);
+            main.startSize = new ParticleSystem.MinMaxCurve(.135f, .28f);
+            main.gravityModifier = -.19f;
+            main.maxParticles = 24;
+            var shape = sparks.shape;
+            shape.shapeType = ParticleSystemShapeType.Sphere;
+            shape.radius = .43f;
+            var emission = sparks.emission;
+            emission.enabled = false;
+            emission.rateOverTime = 23;
+            var fade = sparks.colorOverLifetime;
+            fade.enabled = true;
+            var gradient = new Gradient();
+            gradient.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
+                new[] { new GradientAlphaKey(.9f, 0), new GradientAlphaKey(.65f, .45f), new GradientAlphaKey(0, 1) });
+            fade.color = gradient;
+            var renderer = sparks.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial = SkateCombatEffects.EffectMaterial();
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            renderer.lightProbeUsage = LightProbeUsage.Off;
+            return sparks;
+        }
+
+        static void SetSparkEmission(TrailVisual visual, bool active)
+        {
+            visual.SparkEmission = active;
+            var emission = visual.Sparks.emission;
+            emission.enabled = active;
         }
 
         void Retire(ulong id, double now)
         {
             var visual = visuals[id];
             visuals.Remove(id);
-            visual.Renderer.emitting = false;
+            SetSparkEmission(visual, false);
+            visual.Sparks.Stop(false, ParticleSystemStopBehavior.StopEmitting);
             visual.ReuseAt = now + Lifetime;
             fadingVisuals.Enqueue(visual);
         }
@@ -264,9 +330,11 @@ namespace HitBoss.Multiplayer
 
         public void Clear()
         {
-            foreach (var visual in visuals.Values) if (visual.Renderer != null) Object.Destroy(visual.Renderer.gameObject);
-            foreach (var visual in fadingVisuals) if (visual.Renderer != null) Object.Destroy(visual.Renderer.gameObject);
-            foreach (var visual in visualPool) if (visual.Renderer != null) Object.Destroy(visual.Renderer.gameObject);
+            foreach (var visual in visuals.Values) visual.Ribbon.Destroy();
+            foreach (var visual in fadingVisuals) visual.Ribbon.Destroy();
+            foreach (var visual in visualPool) visual.Ribbon.Destroy();
+            if (ribbonMaterial != null) Object.Destroy(ribbonMaterial);
+            ribbonMaterial = null;
             visuals.Clear();
             fadingVisuals.Clear();
             visualPool.Clear();

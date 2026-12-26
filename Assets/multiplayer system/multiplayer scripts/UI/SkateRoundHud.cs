@@ -52,7 +52,7 @@ namespace HitBoss.Multiplayer
                 if (panel != null) panel.SetActive(false);
                 return;
             }
-            var players = SkateCombat.Players.Where(p => p != null && p.IsSpawned).ToArray();
+            var players = SkateCombat.Players.Where(p => p != null && p.IsSpawned && p.Active).ToArray();
             var local = players.FirstOrDefault(p => p.IsOwner && !p.Player.IsBot.Value);
             if (local == null) return;
             bool results = series.ShowResultsPanel;
@@ -65,12 +65,9 @@ namespace HitBoss.Multiplayer
                 status.gameObject.SetActive(false);
                 countdown.enabled = false;
                 bool final = series.Phase.Value == RoundPhase.Complete;
-                var order = final
-                    ? players.OrderByDescending(p => p.SeriesPoints.Value).ThenByDescending(p => p.RoundWins.Value)
-                    : players.OrderBy(p => p.RoundPlacement.Value == 0 ? int.MaxValue : p.RoundPlacement.Value)
-                        .ThenByDescending(p => p.SeriesPoints.Value);
-                var rows = order.ToArray();
-                int place = final ? RaceHUDArtwork.FinalPlace(rows, local) : local.RoundPlacement.Value;
+                var rows = players.OrderByDescending(p => p.SeriesPoints.Value).ThenByDescending(p => p.RoundWins.Value)
+                    .ThenBy(p => p.PodiumSlot.Value).ToArray();
+                int place = SeriesStandings.Place(rows, local);
                 race.RoundFeedback?.ShowSeriesResults(local, rows, series, place);
                 if (lastResultsPhase != series.Phase.Value)
                 {
@@ -110,7 +107,7 @@ namespace HitBoss.Multiplayer
             {
                 announcement.text = "ROUND " + series.Round.Value + " COMPLETE";
                 modeName.text = series.PodiumTime >= SkateRoundSeries.PodiumRevealDelay
-                    ? "#" + Mathf.Max(1, local.RoundPlacement.Value) + "   •   +" + local.LastRoundPoints.Value + " POINTS"
+                    ? "#" + SeriesStandings.Place(players, local) + " OVERALL   •   " + local.SeriesPoints.Value + " POINTS"
                     : name.ToUpperInvariant();
                 return;
             }

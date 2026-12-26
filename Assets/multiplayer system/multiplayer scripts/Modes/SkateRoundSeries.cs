@@ -110,7 +110,13 @@ namespace HitBoss.Multiplayer
             order = DrawModes(new System.Random(Guid.NewGuid().GetHashCode()));
             CollectPlayers();
             players.Sort((a, b) => a.NetworkObjectId.CompareTo(b.NetworkObjectId));
-            for (int i = 0; i < players.Count; i++) players[i].PodiumSlot.Value = i;
+            for (int i = 0; i < players.Count; i++)
+            {
+                var player = players[i];
+                player.PodiumSlot.Value = i;
+                player.SeriesPoints.Value = player.RoundWins.Value = 0;
+                player.RoundPlacement.Value = player.LastRoundPoints.Value = 0;
+            }
             StartRound(1);
         }
 
@@ -125,8 +131,7 @@ namespace HitBoss.Multiplayer
             EndsAt.Value = GoAt.Value + Duration(Mode.Value);
             Phase.Value = RoundPhase.Intro;
             race.ClearRoundObjects();
-            foreach (var player in players)
-                player.EnterPodium(RoundPodium.PoseFor(player.PodiumSlot.Value, RoundPodium.LevelHeight));
+            EnterPodiumForStandings(false);
         }
 
         void BeginChallenge()
@@ -404,8 +409,17 @@ namespace HitBoss.Multiplayer
             }
             EndsAt.Value = Now + Intermission;
             Phase.Value = RoundPhase.Results;
+            EnterPodiumForStandings(true);
+        }
+
+        void EnterPodiumForStandings(bool beforeRoundAward)
+        {
+            bool footballDraw = Mode.Value == RoundMode.SkateFootball && BlueGoals.Value == OrangeGoals.Value;
             foreach (var player in players)
-                player.EnterPodium(RoundPodium.PoseFor(player.PodiumSlot.Value, RoundPodium.LevelHeight));
+            {
+                int rank = Round.Value > 1 ? SeriesStandings.Place(players, player, beforeRoundAward, footballDraw) : 0;
+                player.EnterPodium(RoundPodium.PoseFor(player.PodiumSlot.Value, RoundPodium.HeightFor(rank, players.Count)));
+            }
         }
 
         int RankKey(SkateCombat p)
