@@ -8,7 +8,7 @@ namespace HitBoss.Multiplayer
     // Only this adapter knows how Unity stores room and ready data.
     public sealed class UnityRoomService
     {
-        public const string Version = "24";
+        public const string Version = "25";
         readonly IMultiplayerService service;
         public UnityRoomService(IMultiplayerService service = null) { this.service = service ?? MultiplayerService.Instance; }
         public static async Task RetryAsync(Func<Task> action)
@@ -20,7 +20,8 @@ namespace HitBoss.Multiplayer
                 { await Task.Delay(1500 * (attempt + 1)); }
             }
         }
-        public Task<IHostSession> CreateAsync(MultiplayerMode mode, MultiplayerMap map, string username, bool publicMatch = false) => service.CreateSessionAsync(new SessionOptions
+        public Task<IHostSession> CreateAsync(MultiplayerMode mode, MultiplayerMap map, string username,
+            bool publicMatch = false, RoundMode? challenge = null) => service.CreateSessionAsync(new SessionOptions
         {
             Name = publicMatch ? "Online match" : "Private room", Type = "hitboss-private", IsPrivate = !publicMatch, MaxPlayers = mode.maxPlayers,
             PlayerProperties = PlayerData(username),
@@ -29,21 +30,22 @@ namespace HitBoss.Multiplayer
                 { "version", new SessionProperty(Version, VisibilityPropertyOptions.Member) },
                 { "mode", new SessionProperty(mode.modeId, VisibilityPropertyOptions.Member) },
                 { "map", new SessionProperty(map.mapId, VisibilityPropertyOptions.Member) },
+                { "challenge", new SessionProperty(ChallengeKey(challenge), VisibilityPropertyOptions.Member) },
                 { "revision", new SessionProperty(Guid.NewGuid().ToString("N"), VisibilityPropertyOptions.Member) },
                 { "phase", new SessionProperty("room", VisibilityPropertyOptions.Member) },
                 { "public", new SessionProperty(publicMatch ? "1" : "0", VisibilityPropertyOptions.Member) },
                 { "bots", new SessionProperty(publicMatch ? "1" : "0", VisibilityPropertyOptions.Member) },
-                { "queue", new SessionProperty(publicMatch ? Queue(mode, map) : "private", VisibilityPropertyOptions.Public, PropertyIndex.String1) }
+                { "queue", new SessionProperty(publicMatch ? Queue(mode, map, challenge) : "private", VisibilityPropertyOptions.Public, PropertyIndex.String1) }
             }
         });
-        public async Task<ISession> FindPublicAsync(MultiplayerMode mode, MultiplayerMap map, string username)
+        public async Task<ISession> FindPublicAsync(MultiplayerMode mode, MultiplayerMap map, string username, RoundMode? challenge = null)
         {
             var results = await service.QuerySessionsAsync(new QuerySessionsOptions
             {
                 Count = 20,
                 FilterOptions = new List<FilterOption>
                 {
-                    new FilterOption(FilterField.StringIndex1, Queue(mode, map), FilterOperation.Equal),
+                    new FilterOption(FilterField.StringIndex1, Queue(mode, map, challenge), FilterOperation.Equal),
                     new FilterOption(FilterField.AvailableSlots, "0", FilterOperation.Greater),
                     new FilterOption(FilterField.IsLocked, "false", FilterOperation.Equal)
                 }
@@ -53,7 +55,9 @@ namespace HitBoss.Multiplayer
                 ISession joined;
                 try { joined = await service.JoinSessionByIdAsync(candidate.Id, new JoinSessionOptions { Type = "hitboss-private", PlayerProperties = PlayerData(username) }); }
                 catch (SessionException) { continue; }
-                if (Property(joined, "version") == Version && Property(joined, "mode") == mode.modeId && Property(joined, "map") == map.mapId && Property(joined, "public") == "1" && !joined.IsLocked && Property(joined, "phase") == "room") return joined;
+                if (Property(joined, "version") == Version && Property(joined, "mode") == mode.modeId &&
+                    Property(joined, "map") == map.mapId && Property(joined, "challenge") == ChallengeKey(challenge) &&
+                    Property(joined, "public") == "1" && !joined.IsLocked && Property(joined, "phase") == "room") return joined;
                 await joined.LeaveAsync();
             }
             return null;
@@ -85,7 +89,22 @@ namespace HitBoss.Multiplayer
             room.SetProperty("revision", new SessionProperty(Guid.NewGuid().ToString("N"), VisibilityPropertyOptions.Member));
             await room.SavePropertiesAsync();
         }
-        static string Queue(MultiplayerMode mode, MultiplayerMap map) =>
-            "hitboss-" + Version + "-" + mode.modeId + "-" + map.mapId;
+        internal static string ChallengeKey(RoundMode? challenge) => challenge?.ToString() ?? "champion";
+
+        public static bool TryReadChallenge(ISession room, out RoundMode? challenge)
+            => TryParseChallenge(Property(room, "challenge"), out challenge);
+
+        internal static bool TryParseChallenge(string key, out RoundMode? challenge)
+        {
+            challenge = null;
+            if (key == ChallengeKey(null)) return true;
+            if (!Enum.TryParse(key, out RoundMode selected) || !Enum.IsDefined(typeof(RoundMode), selected)
+                || key != ChallengeKey(selected)) return false;
+            challenge = selected;
+            return true;
+        }
+
+        internal static string Queue(MultiplayerMode mode, MultiplayerMap map, RoundMode? challenge) =>
+            "hitboss-" + Version + "-" + mode.modeId + "-" + map.mapId + "-" + ChallengeKey(challenge);
     }
 }

@@ -27,6 +27,7 @@ namespace HitBoss.Multiplayer
         public readonly NetworkVariable<RoundMode> Mode = new NetworkVariable<RoundMode>();
         public readonly NetworkVariable<RoundPhase> Phase = new NetworkVariable<RoundPhase>();
         public readonly NetworkVariable<int> Round = new NetworkVariable<int>();
+        public readonly NetworkVariable<int> TotalRounds = new NetworkVariable<int>(RoundCount);
         public readonly NetworkVariable<double> GoAt = new NetworkVariable<double>();
         public readonly NetworkVariable<double> EndsAt = new NetworkVariable<double>();
         public readonly NetworkVariable<int> BlueGoals = new NetworkVariable<int>();
@@ -73,9 +74,12 @@ namespace HitBoss.Multiplayer
         public bool Walking => Mode.Value == RoundMode.LastManStanding;
         public bool IsSurvival => Walking || Mode.Value == RoundMode.TrailSurvival;
         public bool ShowsResults => Phase.Value == RoundPhase.Results || Phase.Value == RoundPhase.Complete;
+        public bool IsChampionship => TotalRounds.Value > 1;
+        public bool IsFinalResult => Phase.Value == RoundPhase.Complete || (!IsChampionship && ShowsResults);
+        float ResultsDuration => IsChampionship ? Intermission : finalResultsSeconds;
         public bool OnPodium => Phase.Value == RoundPhase.Intro || ShowsResults;
         public float PodiumTime => Phase.Value == RoundPhase.Complete ? Intermission :
-            Mathf.Max(0, Intermission - (float)(EndsAt.Value - Now));
+            Mathf.Max(0, ResultsDuration - (float)(EndsAt.Value - Now));
         public bool ShowResultsPanel => Phase.Value == RoundPhase.Complete || ShowsResults && PodiumTime >= ResultsPanelDelay;
         public double Now => NetworkManager.ServerTime.Time;
         public RoundArena Arena => arena;
@@ -104,10 +108,14 @@ namespace HitBoss.Multiplayer
             return all.Take(RoundCount).ToArray();
         }
 
-        public void BeginServer()
+        internal static RoundMode[] MatchOrder(RoundMode? challenge, System.Random random)
+            => challenge.HasValue ? new[] { challenge.Value } : DrawModes(random);
+
+        public void BeginServer(RoundMode? challenge = null)
         {
             if (!IsServer || order != null || race == null) return;
-            order = DrawModes(new System.Random(Guid.NewGuid().GetHashCode()));
+            order = MatchOrder(challenge, new System.Random(Guid.NewGuid().GetHashCode()));
+            TotalRounds.Value = order.Length;
             CollectPlayers();
             players.Sort((a, b) => a.NetworkObjectId.CompareTo(b.NetworkObjectId));
             for (int i = 0; i < players.Count; i++)
@@ -210,9 +218,9 @@ namespace HitBoss.Multiplayer
             }
             if (Phase.Value == RoundPhase.Results)
             {
-                if (now >= EndsAt.Value)
+                if (IsChampionship && now >= EndsAt.Value)
                 {
-                    if (Round.Value == RoundCount) FinishSeries();
+                    if (Round.Value == order.Length) FinishSeries();
                     else StartRound(Round.Value + 1);
                 }
                 return;
@@ -407,7 +415,8 @@ namespace HitBoss.Multiplayer
                     Award(ranked[i], place, points, place == 1);
                 }
             }
-            EndsAt.Value = Now + Intermission;
+            if (!IsChampionship) RecordWinner();
+            EndsAt.Value = Now + ResultsDuration;
             Phase.Value = RoundPhase.Results;
             EnterPodiumForStandings(true);
         }
@@ -442,14 +451,19 @@ namespace HitBoss.Multiplayer
         void FinishSeries()
         {
             CollectPlayers();
+            RecordWinner();
+            Phase.Value = RoundPhase.Complete;
+            EndsAt.Value = Now + finalResultsSeconds;
+        }
+
+        void RecordWinner()
+        {
             var top = players.OrderByDescending(p => p.SeriesPoints.Value).ThenByDescending(p => p.RoundWins.Value).FirstOrDefault();
             if (top != null)
             {
                 var tied = players.Where(p => p.SeriesPoints.Value == top.SeriesPoints.Value && p.RoundWins.Value == top.RoundWins.Value).ToArray();
                 Winner.Value = new FixedString512Bytes(tied.Length == 1 ? top.Player.Username.Value.ToString() : tied.Length + " players tied");
             }
-            Phase.Value = RoundPhase.Complete;
-            EndsAt.Value = Now + finalResultsSeconds;
         }
 
         void Update()
@@ -469,7 +483,7 @@ namespace HitBoss.Multiplayer
                     ball.position = (ball.position - BallPosition.Value).sqrMagnitude > 25 ? BallPosition.Value
                         : Vector3.Lerp(ball.position, BallPosition.Value, 1 - Mathf.Exp(-19 * Time.deltaTime));
             }
-            if (Phase.Value == RoundPhase.Complete && !leaving && Now >= EndsAt.Value)
+            if (IsFinalResult && !leaving && Now >= EndsAt.Value)
             {
                 var rooms = RoomManager.Instance;
                 if (rooms == null || rooms.Busy) return;

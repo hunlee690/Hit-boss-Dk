@@ -300,7 +300,7 @@ namespace HitBoss.Multiplayer.Skate
         public void SeriesResults(SkateCombat local, SkateCombat[] sorted, SkateRoundSeries series, int place)
         {
             if (finishRoot == null || resultRows == null) return;
-            bool final = series.Phase.Value == RoundPhase.Complete;
+            bool final = series.IsFinalResult;
             if (seriesTitle == null)
             {
                 seriesTitle = Label("Series result title", finishRoot, new Vector2(.07f,.12f), new Vector2(.93f,.92f), 46);
@@ -313,7 +313,14 @@ namespace HitBoss.Multiplayer.Skate
             finishRank.enabled = false;
             rankText.text = "";
             string headline;
-            if (final)
+            if (!series.IsChampionship)
+            {
+                string mode = RoundArena.Title(series.Mode.Value).ToUpperInvariant();
+                if (series.Mode.Value == RoundMode.SkateFootball)
+                    mode += "  •  BLUE " + series.BlueGoals.Value + "–" + series.OrangeGoals.Value + " PINK";
+                headline = mode + "\n" + (place > 0 ? "#" + place + " PLACE" : "MATCH COMPLETE");
+            }
+            else if (final)
                 headline = place == 1 ? "CONGRATULATIONS!\nYOU WON THE MATCH" : "MATCH COMPLETE\nWINNER: " + Clean(series.Winner.Value.ToString());
             else
             {

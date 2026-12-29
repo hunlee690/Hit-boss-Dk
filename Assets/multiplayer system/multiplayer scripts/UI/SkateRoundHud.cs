@@ -64,7 +64,7 @@ namespace HitBoss.Multiplayer
                 intro.gameObject.SetActive(false);
                 status.gameObject.SetActive(false);
                 countdown.enabled = false;
-                bool final = series.Phase.Value == RoundPhase.Complete;
+                bool final = series.IsFinalResult;
                 var rows = players.OrderByDescending(p => p.SeriesPoints.Value).ThenByDescending(p => p.RoundWins.Value)
                     .ThenBy(p => p.PodiumSlot.Value).ToArray();
                 int place = SeriesStandings.Place(rows, local);
@@ -105,7 +105,7 @@ namespace HitBoss.Multiplayer
             countdown.enabled = false;
             if (reveal)
             {
-                announcement.text = "ROUND " + series.Round.Value + " COMPLETE";
+                announcement.text = series.IsChampionship ? "ROUND " + series.Round.Value + " COMPLETE" : "MATCH COMPLETE";
                 modeName.text = series.PodiumTime >= SkateRoundSeries.PodiumRevealDelay
                     ? "#" + SeriesStandings.Place(players, local) + " OVERALL   •   " + local.SeriesPoints.Value + " POINTS"
                     : name.ToUpperInvariant();
@@ -113,7 +113,7 @@ namespace HitBoss.Multiplayer
             }
             if (staging || go)
             {
-                announcement.text = "ROUND " + series.Round.Value;
+                announcement.text = series.IsChampionship ? "ROUND " + series.Round.Value : "GET READY";
                 modeName.text = name.ToUpperInvariant();
                 var theme = race.uiTheme;
                 if (theme != null && (!staging || untilGo <= 3.0))

@@ -107,7 +107,7 @@ namespace HitBoss.Multiplayer
             SetStatus("Room created on " + map.displayName + ". Invite friends or share the code.");
         });
         public Task FindOnlineAsync(int index) => FindOnlineAsync(index, null);
-        public Task FindOnlineAsync(int index, string mapId) => RunAsync(async () =>
+        public Task FindOnlineAsync(int index, string mapId, RoundMode? challenge = null) => RunAsync(async () =>
         {
             RequireAccount();
             if (Room != null) throw new InvalidOperationException("Leave your current room first.");
@@ -116,13 +116,13 @@ namespace HitBoss.Multiplayer
             var map = RequireMap(mode, mapId);
             SetStatus("Looking for players...");
             var name = OnlineManager.Instance.Profiles.Current.username;
-            var found = await service.FindPublicAsync(mode, map, name);
+            var found = await service.FindPublicAsync(mode, map, name, challenge);
             if (found == null)
             {
                 await Task.Delay(UnityEngine.Random.Range(1250, 2000));
-                found = await service.FindPublicAsync(mode, map, name);
+                found = await service.FindPublicAsync(mode, map, name, challenge);
             }
-            Attach(found ?? await service.CreateAsync(mode, map, name, true));
+            Attach(found ?? await service.CreateAsync(mode, map, name, true, challenge));
             if (!IsHost) await UnityRoomService.SetReadyAsync(Room, true);
             SetStatus(IsHost ? "Looking for players for 8 seconds. Empty places will use bots." : "Joined online match. Waiting for the host...");
         });
@@ -141,6 +141,7 @@ namespace HitBoss.Multiplayer
             var joinedMode = modes.FirstOrDefault(m => m != null && m.modeId == UnityRoomService.Property(joined, "mode"));
             var joinedMap = MultiplayerMaps.Find(maps, UnityRoomService.Property(joined, "map"));
             if (UnityRoomService.Property(joined, "version") != UnityRoomService.Version ||
+                !UnityRoomService.TryReadChallenge(joined, out _) ||
                 joinedMode == null || joinedMap == null || joinedMap.sceneName != joinedMode.sceneName ||
                 joined.IsLocked || UnityRoomService.Property(joined, "phase") != "room")
             { await joined.LeaveAsync(); throw new InvalidOperationException("This room has started or uses a different game version."); }
@@ -191,6 +192,8 @@ namespace HitBoss.Multiplayer
             await UnityRoomService.RetryAsync(() => host.RefreshAsync()); cancellation.ThrowIfCancellationRequested();
             var selected = Mode;
             var selectedMap = Map;
+            if (!UnityRoomService.TryReadChallenge(host, out _))
+                throw new InvalidOperationException("This room has an unknown match type.");
             if (selected == null || selectedMap == null || selectedMap.sceneName != selected.sceneName || Room.PlayerCount + BotCount < selected.minPlayers || Room.PlayerCount > selected.maxPlayers || !Room.Players.All(p => UnityRoomService.IsReady(Room, p)))
                 throw new InvalidOperationException("Wait for the required players and everyone to be ready.");
             selected.ValidateConfiguration();

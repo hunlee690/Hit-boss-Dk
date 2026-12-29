@@ -103,7 +103,8 @@ namespace HitBoss.Multiplayer
             {
                 var series = Instantiate(skate.roundSeriesPrefab);
                 series.NetworkObject.Spawn(true);
-                series.BeginServer();
+                UnityRoomService.TryReadChallenge(RoomManager.Instance.Room, out var challenge);
+                series.BeginServer(challenge);
             }
             else ActiveRules.BeginServerMatch();
         }

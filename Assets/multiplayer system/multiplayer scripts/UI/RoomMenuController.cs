@@ -13,7 +13,7 @@ namespace HitBoss.Multiplayer
         public MainMenu mainMenu;
         public GameObject window, createArea, roomArea;
         public GameObject matchmakingWaitScreen;
-        public TMP_Text waitingTime;
+        public TMP_Text waitingTime, matchmakingTitle;
         public Slider matchmakingProgress;
         public TMP_Text matchmakingProgressText;
         public Button cancelMatchButton;
@@ -78,11 +78,10 @@ namespace HitBoss.Multiplayer
             if (matchmakingWaitScreen != null) matchmakingWaitScreen.SetActive(false);
         }
 
-        public void FindOnlineMode(string scene) => FindOnlineMode(scene, null);
-
-        public void FindOnlineMode(string scene, string mapId)
+        public void FindOnlineMode(string scene, RoundMode? challenge)
         {
-            selectedMode = Array.FindIndex(manager.modes, m => m.sceneName == scene);
+            if (manager == null || manager.Busy) return;
+            selectedMode = Array.FindIndex(manager.modes, m => m != null && m.sceneName == scene);
             if (selectedMode < 0) return;
 
             matchmaking = true;
@@ -94,9 +93,10 @@ namespace HitBoss.Multiplayer
                 matchmakingWaitScreen.SetActive(true);
                 matchmakingWaitScreen.transform.SetAsLastSibling();
             }
+            if (matchmakingTitle != null)
+                matchmakingTitle.text = challenge.HasValue ? RoundArena.Title(challenge.Value).ToUpperInvariant() : "CHAMPION RACE";
 
-            UpdateMatchmakingUI();
-            _ = manager.FindOnlineAsync(selectedMode, mapId);
+            _ = manager.FindOnlineAsync(selectedMode, null, challenge);
         }
 
         async void CancelMatchmaking()
@@ -113,7 +113,7 @@ namespace HitBoss.Multiplayer
             if (matchmakingWaitScreen != null) matchmakingWaitScreen.SetActive(false);
             if (cancelMatchButton != null) cancelMatchButton.interactable = true;
 
-            mainMenu?.OpenMainMenu();
+            mainMenu?.OpenPlayModes();
         }
 
         void Update()
@@ -132,7 +132,7 @@ namespace HitBoss.Multiplayer
 
             if (manager.InMatch)
             {
-                if (waitingTime != null) waitingTime.text = "LOADING TRACK" + new string('.', 1 + (int)(Time.unscaledTime * 3) % 3);
+                if (waitingTime != null) waitingTime.text = "LOADING MATCH" + new string('.', 1 + (int)(Time.unscaledTime * 3) % 3);
                 AnimateWaitingProgress();
                 return;
             }

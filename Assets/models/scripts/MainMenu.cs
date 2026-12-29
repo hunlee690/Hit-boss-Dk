@@ -28,6 +28,15 @@ public class MainMenu : MonoBehaviour
     public PlayerCamera playerCamera;
     public PlayerCustomizationManager customizationManager;
     public RoomMenuController roomMenuController;
+    [SerializeField] GameObject playModesMenu;
+    [SerializeField] Button championRaceButton, playModesBackButton;
+    [SerializeField] PlayModeOption[] playModeOptions;
+    [System.Serializable]
+    sealed class PlayModeOption
+    {
+        public RoundMode mode;
+        public Button button;
+    }
     public Transform playerModel;
     public float rotateSpeed = .25f;
     [SerializeField] AudioClip buttonClickSound;
@@ -60,7 +69,12 @@ public class MainMenu : MonoBehaviour
         if (customizationManager != null) customizationManager.InitializeCustomization();
         if (customizeButton != null) customizeButton.onClick.AddListener(OpenCustomization);
         if (customizeBackButton != null) customizeBackButton.onClick.AddListener(OpenMainMenu);
-        if (playButton != null) playButton.onClick.AddListener(StartOnlineMatch);
+        Bind(playButton, OpenPlayModes);
+        Bind(playModesBackButton, OpenMainMenu);
+        Bind(championRaceButton, () => StartOnlineMatch(null));
+        if (playModeOptions != null)
+            foreach (var option in playModeOptions)
+                if (option != null) Bind(option.button, () => StartOnlineMatch(option.mode));
         Bind(shopButton, OpenShop); Bind(coinShopButton, OpenShop); Bind(gemShopButton, OpenGemShop);
         Bind(gamePassButton, OpenGamePass); Bind(dailySpinButton, () => OpenSpin("DAILY SPIN"));
         Bind(gemSpinButton, () => OpenSpin("FREE GEM SPIN")); Bind(settingsButton, OpenSettings);
@@ -146,6 +160,7 @@ public class MainMenu : MonoBehaviour
         if (gamePassMenu != null) gamePassMenu.SetActive(menu == gamePassMenu);
         if (spinMenu != null) spinMenu.SetActive(menu == spinMenu);
         if (settingsMenu != null) settingsMenu.SetActive(menu == settingsMenu);
+        if (playModesMenu != null) playModesMenu.SetActive(menu == playModesMenu);
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
     }
@@ -207,7 +222,22 @@ public class MainMenu : MonoBehaviour
             qualityLabel.text = QualitySettings.names[QualitySettings.GetQualityLevel()];
     }
 
-    void StartOnlineMatch()
+    public void OpenPlayModes()
+    {
+        if (RoomManager.Instance?.Room != null)
+        {
+            RoomManager.Instance.SetStatus("Leave your current room before finding another match.");
+            roomMenuController?.Open();
+            return;
+        }
+        if (playModesMenu != null)
+        {
+            SetMenu(playModesMenu);
+            playModesMenu.transform.SetAsLastSibling();
+        }
+    }
+
+    void StartOnlineMatch(RoundMode? challenge)
     {
         var rooms = roomMenuController != null
             ? roomMenuController
@@ -222,7 +252,7 @@ public class MainMenu : MonoBehaviour
 
         var mode = RoomManager.Instance?.modes?.FirstOrDefault(value => value != null);
         if (rooms != null && mode != null)
-            rooms.FindOnlineMode(mode.sceneName);
+            rooms.FindOnlineMode(mode.sceneName, challenge);
         else
             RoomManager.Instance?.SetStatus("Matchmaking menu is not ready yet.");
     }
