@@ -4,7 +4,8 @@ using UnityEngine;
 
 namespace HitBoss.Multiplayer.Skate
 {
-    public enum SkateItemKind { MysteryBox = 1, Bomb = 3, Mine = 4 }
+    public enum SkateWeapon { None = 0, Bomb = 1, Mine = 2, Spikes = 3 }
+    public enum SkateItemKind { MysteryBox = 1, Bomb = 3, Mine = 4, Spikes = 5 }
     public sealed class SkateNetworkItem : NetworkBehaviour
     {
         public SkateItemKind kind;
@@ -12,13 +13,16 @@ namespace HitBoss.Multiplayer.Skate
         public float radius = 3, force = 8, lift = 1.5f, downTime = 2.5f;
         public GameObject explosionEffect;
         public GameObject visualPrefab;
+        [Min(1f)] public float trapLifetime = 20f;
         public static readonly System.Collections.Generic.List<SkateNetworkItem> ActiveItems = new System.Collections.Generic.List<SkateNetworkItem>();
         MysteryBoxReward reward;
         SkateMatchRules pickupSource; int pickupSlot = -1;
         double nextScan;
-        public bool ArmedMine => kind == SkateItemKind.Mine && IsSpawned && NetworkManager.ServerTime.Time - born >= .75;
+        public bool ArmedTrap => (kind == SkateItemKind.Mine || kind == SkateItemKind.Spikes) && IsSpawned && NetworkManager.ServerTime.Time - born >= .75;
         public void SetPickupSource(SkateMatchRules source, int slot) { pickupSource = source; pickupSlot = slot; }
-        public bool IsPickup => kind != SkateItemKind.Bomb && kind != SkateItemKind.Mine;
+        public bool IsPickup => kind == SkateItemKind.MysteryBox;
+        BoxCollider spikesArea;
+        readonly System.Collections.Generic.Dictionary<ulong, Vector3> lastPositions = new System.Collections.Generic.Dictionary<ulong, Vector3>();
         SkateCombat attacker;
         double born, explodeAt = double.MaxValue;
         bool consumed;
@@ -27,6 +31,8 @@ namespace HitBoss.Multiplayer.Skate
         public override void OnNetworkSpawn()
         {
             born = NetworkManager.ServerTime.Time;
+            spikesArea = GetComponent<BoxCollider>();
+            lastPositions.Clear();
             ActiveItems.Add(this);
             EnsureVisualPrefab();
             if (IsPickup)
@@ -36,11 +42,11 @@ namespace HitBoss.Multiplayer.Skate
             foreach (var col in GetComponentsInChildren<Collider>())
             {
                 col.enabled = IsServer;
-                if (IsPickup || kind == SkateItemKind.Mine) col.isTrigger = true;
+                if (IsPickup || kind == SkateItemKind.Mine || kind == SkateItemKind.Spikes) col.isTrigger = true;
                 if (attacker != null) foreach (var own in attacker.GetComponentsInChildren<Collider>()) Physics.IgnoreCollision(col, own);
             }
         }
-        public override void OnNetworkDespawn() { ActiveItems.Remove(this); }
+        public override void OnNetworkDespawn() { ActiveItems.Remove(this); lastPositions.Clear(); }
         public static SkateCombat NearestEligible(Vector3 position, MysteryBoxReward prize, float reach)
         {
             SkateCombat nearest = null; float best = reach * reach;
@@ -76,6 +82,7 @@ namespace HitBoss.Multiplayer.Skate
             if (!IsSpawned || !IsServer || consumed) return;
             double age = NetworkManager.ServerTime.Time - born;
             if (!(MatchConnection.Instance?.ActiveRules is SkateMatchRules rules) || !rules.Running) return;
+            if (kind == SkateItemKind.Spikes) return; // Fast trap contacts are swept in FixedUpdate.
             if (kind == SkateItemKind.Bomb)
             {
                 if (age >= 4 || NetworkManager.ServerTime.Time >= explodeAt) Explode();
@@ -99,6 +106,29 @@ namespace HitBoss.Multiplayer.Skate
                 if (player != null && player != attacker && player.CanAct && (player.Position - transform.position).sqrMagnitude <= 1.5625f)
                 { Explode(); return; }
             if (age > 15) { consumed = true; NetworkObject.Despawn(); }
+        }
+
+        void FixedUpdate()
+        {
+            if (kind != SkateItemKind.Spikes || !IsSpawned || !IsServer || consumed || spikesArea == null) return;
+            if (!(MatchConnection.Instance?.ActiveRules is SkateMatchRules rules) || !rules.Running) return;
+            if (NetworkManager.ServerTime.Time - born > trapLifetime) { consumed = true; NetworkObject.Despawn(); return; }
+            var area = new Bounds(spikesArea.center, spikesArea.size);
+            area.Expand(new Vector3(.7f, 1f, .7f));
+            foreach (var player in SkateCombat.Players)
+            {
+                if (player == null || !player.IsSpawned) continue;
+                Vector3 point = transform.InverseTransformPoint(player.Position + Vector3.up * .5f);
+                bool hadPrevious = lastPositions.TryGetValue(player.NetworkObjectId, out var previous);
+                lastPositions[player.NetworkObjectId] = point;
+                if (!ArmedTrap || player == attacker || !player.CanAct || player.IsProtected) continue;
+                bool hit = area.Contains(point);
+                Vector3 delta = point - previous;
+                // Sweep across the strip so a fast skater cannot skip it between physics steps.
+                if (!hit && hadPrevious && delta.sqrMagnitude > .0001f && delta.sqrMagnitude < 100f)
+                    hit = area.IntersectRay(new Ray(previous, delta.normalized), out var distance) && distance <= delta.magnitude;
+                if (hit) player.DamageOnServer(Mathf.Max(damage, player.MaxHealth), attacker, transform.position, force, lift, downTime);
+            }
         }
 
         void OnCollisionEnter(Collision collision)

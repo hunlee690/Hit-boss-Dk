@@ -35,6 +35,8 @@ namespace HitBoss.Multiplayer.Skate
         public readonly NetworkVariable<int> Deaths = new NetworkVariable<int>();
         public readonly NetworkVariable<int> Item = new NetworkVariable<int>();
         public readonly NetworkVariable<int> ItemCount = new NetworkVariable<int>();
+        public static string ItemName(int item) => item == (int)SkateWeapon.Bomb ? "BOMB"
+            : item == (int)SkateWeapon.Mine ? "MINES" : item == (int)SkateWeapon.Spikes ? "SPIKES" : "ITEM";
         public readonly NetworkVariable<bool> Downed = new NetworkVariable<bool>();
         public readonly NetworkVariable<bool> Finished = new NetworkVariable<bool>();
         public readonly NetworkVariable<bool> InputPaused = new NetworkVariable<bool>();
@@ -244,7 +246,7 @@ namespace HitBoss.Multiplayer.Skate
                 if (!CanAct || Now >= mineSequenceEndsAt || Item.Value != 2 || ItemCount.Value <= 0) mineSequence = false;
                 else if (Now >= nextMine)
                 {
-                    UseThrowableOnServer(false, 0, Vector3.zero);
+                    UseItemOnServer(0, Vector3.zero);
                     nextMine = Now + .28;
                     if (ItemCount.Value <= 0) mineSequence = false;
                 }
@@ -332,7 +334,7 @@ namespace HitBoss.Multiplayer.Skate
             }
             if (pressed)
             {
-                if (Item.Value == 2) AttackOnServer(2);
+                if (Item.Value == 2 || Item.Value == (int)SkateWeapon.Spikes) AttackOnServer(2);
                 else if (Item.Value == 1) serverChargeStart = Now;
                 return;
             }
@@ -346,6 +348,7 @@ namespace HitBoss.Multiplayer.Skate
         {
             if (!IsServer || !CanAct || Now < nextAttack || (action != 0 && action != 2)) return false;
             if (mineSequence || hitPending || action == 2 && ItemCount.Value <= 0) return false;
+            if (action == 2 && (Item.Value < (int)SkateWeapon.Bomb || Item.Value > (int)SkateWeapon.Spikes)) return false;
             if (action == 0 && (Now < SlideReadyAt.Value || !Player.Skating.Value || !Player.movement.SampleSkateSurface(out _))) return false;
             if (action == 0) SlideReadyAt.Value = Now + tuning.slideCooldown;
             AttackCooldownSeconds.Value = Mathf.Max(.65f, Player.movement.attackDuration);
@@ -357,8 +360,10 @@ namespace HitBoss.Multiplayer.Skate
                 nextSlideHit = Now + .08;
                 SlideUntil.Value = Now + .55;
             }
-            else if (action == 2 && Item.Value == 1)
-                UseThrowableOnServer(true, charge, aim);
+            else if (action == 2 && Item.Value != (int)SkateWeapon.Mine)
+            {
+                if (!UseItemOnServer(charge, aim)) return false;
+            }
             else
             {
                 hitAt = Now + .2;
@@ -482,8 +487,9 @@ namespace HitBoss.Multiplayer.Skate
                 return true;
             }
             if (ItemCount.Value > 0) return false;
-            Item.Value = reward == MysteryBoxReward.Bomb ? 1 : 2;
-            ItemCount.Value = Item.Value == 1 ? 1 : 3; return true;
+            Item.Value = reward == MysteryBoxReward.Bomb ? (int)SkateWeapon.Bomb
+                : reward == MysteryBoxReward.Spikes ? (int)SkateWeapon.Spikes : (int)SkateWeapon.Mine;
+            ItemCount.Value = Item.Value == (int)SkateWeapon.Mine ? 3 : 1; return true;
         }
         internal Vector3 GrenadeAimDirection()
         {
@@ -491,11 +497,11 @@ namespace HitBoss.Multiplayer.Skate
             return camera != null ? camera.transform.forward : Player.movement.transform.forward;
         }
 
-        void UseThrowableOnServer(bool grenade, float charge, Vector3 aim)
+        bool UseItemOnServer(float charge, Vector3 aim)
         {
-            if (ItemCount.Value <= 0) return;
-            if (rules.SpawnProjectile(this, grenade, charge, aim) && --ItemCount.Value <= 0)
-                Item.Value = 0;
+            if (ItemCount.Value <= 0 || !rules.SpawnWeapon(this, (SkateWeapon)Item.Value, charge, aim)) return false;
+            if (--ItemCount.Value <= 0) Item.Value = 0;
+            return true;
         }
         public bool TryBotAttack(SkateCombat target)
         {
@@ -504,7 +510,7 @@ namespace HitBoss.Multiplayer.Skate
             float distance = delta.magnitude;
             float ahead = Vector3.Dot(Player.movement.transform.forward, delta.normalized);
             if (!ClearPath(Position, target.Position)) return false;
-            if (Item.Value == 2 && distance > 2.5f && distance < 11f && ahead < -.2f) return AttackOnServer(2);
+            if ((Item.Value == 2 || Item.Value == (int)SkateWeapon.Spikes) && distance > 2.5f && distance < 11f && ahead < -.2f) return AttackOnServer(2);
             if (ahead < .35f) return false;
             if (Item.Value == 1 && distance > 5f && distance < 18f)
                 return AttackOnServer(2, .35f, (delta.normalized + Vector3.up * .18f).normalized);

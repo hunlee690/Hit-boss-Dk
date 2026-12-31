@@ -47,6 +47,7 @@ MonoBehaviour:
   itemBox: {fileID: 6668593341925625352, guid: 11e054559ddbb734585b3ec063b7b8bb, type: 3}
   bomb: {fileID: 372438570037369826, guid: 3e44cd6f43907824c95baf05e6585a75, type: 3}
   mine: {fileID: 5962145395321937575, guid: c2fe25a114a69fa46b340891fce151da, type: 3}
+  spikes: {fileID: 8450363432026043995, guid: 3ee29e41c38cd7d47a71dd1a8479b0d1, type: 3}
   markerMaterial: {fileID: 2100000, guid: 5acb530d10feb1d45b2bb9cdf7929f4f, type: 2}
   effectsMaterial: {fileID: 2100000, guid: 10571025cbee79d49814cfb8afecc9c4, type: 2}
   trailMaterial: {fileID: 2100000, guid: ecac4655eb03f634fa0268d227b3140d, type: 2}
