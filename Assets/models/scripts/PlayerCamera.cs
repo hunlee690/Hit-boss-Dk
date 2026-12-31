@@ -22,6 +22,10 @@ public class PlayerCamera : MonoBehaviour
     [Header("Race Look / Grenade Aim")]
     public float raceMinPitch = -35f;
     public float raceMaxPitch = 60f;
+    [Header("Race speed and weapon aim")]
+    [Range(50f, 90f)] public float raceFieldOfView = 68f;
+    [Range(5f, 30f)] public float boostFieldOfViewBonus = 22f;
+    public float shoulderDistance = 2.6f, shoulderOffset = .65f, aimFieldOfView = 58f;
 
     [Header("Smoothness")]
     public float smoothSpeed = 12f;
@@ -54,9 +58,29 @@ public class PlayerCamera : MonoBehaviour
     private RagdollController followedRagdoll;
     private HitBoss.Multiplayer.Skate.SkateCombat aimingCombat;
     private Vector3 previousTargetPosition;
-    private float baseFieldOfView, smoothedSpeed;
+    private float smoothedSpeed;
+    private float aimBlend, boostBlend;
+    private float blastShake, blastShakeAt;
+    private bool wasOnPodium;
+    private float podiumShotStarted;
 
     public float RaceSpeedEffect { get; private set; }
+
+    public void ShakeFromBlast(float strength)
+    {
+        blastShake = Mathf.Max(blastShake * .35f, Mathf.Clamp01(strength));
+        blastShakeAt = Time.unscaledTime;
+    }
+
+    void ApplyBlastShake()
+    {
+        float age = Time.unscaledTime - blastShakeAt;
+        if (age >= .48f || blastShake <= 0f) return;
+        float strength = blastShake * Mathf.Pow(1 - age / .48f, 1.65f);
+        float x = Mathf.Sin(age * 78f + .8f), y = Mathf.Sin(age * 99f + 1.2f);
+        transform.position += (transform.right * x + transform.up * y) * (.24f * strength);
+        transform.rotation *= Quaternion.Euler(y * 2.2f * strength, x * 1.8f * strength, x * 2f * strength);
+    }
 
 
     void Start()
@@ -86,10 +110,9 @@ public class PlayerCamera : MonoBehaviour
         playerController = skater;
         followedBody = skater.GetComponent<Rigidbody>();
         followedRagdoll = skater.GetComponent<RagdollController>();
-        aimingCombat = GetComponentInParent<HitBoss.Multiplayer.Skate.SkateCombat>();
+        aimingCombat = skater.GetComponentInParent<HitBoss.Multiplayer.Skate.SkateCombat>();
         previousTargetPosition = target.position;
-        if (raceCamera == null && TryGetComponent(out raceCamera))
-            baseFieldOfView = raceCamera.fieldOfView;
+        if (raceCamera == null) TryGetComponent(out raceCamera);
         yaw = target.eulerAngles.y;
         followY = target.position.y;
         raceLookYaw = 0;
@@ -99,19 +122,25 @@ public class PlayerCamera : MonoBehaviour
 
     void UpdateRaceChase(bool readLook = true)
     {
+        if (target == null) return;
         float blend = 1f - Mathf.Exp(-smoothSpeed * Time.deltaTime);
-        yaw = Mathf.LerpAngle(yaw, target.eulerAngles.y, blend);
+        // Camera setup can run before SkateCombat.OnNetworkSpawn assigns Player.
+        bool combatReady = aimingCombat != null && aimingCombat.IsSpawned && aimingCombat.Player != null;
+        bool aiming = combatReady && aimingCombat.IsOwner && !aimingCombat.Player.IsBot.Value && aimingCombat.IsAimingWeapon;
+        bool walking = HitBoss.Multiplayer.SkateRoundSeries.Instance != null && HitBoss.Multiplayer.SkateRoundSeries.Instance.Walking;
+        aimBlend = Mathf.Lerp(aimBlend, aiming ? 1f : 0f, 1f - Mathf.Exp(-10f * Time.deltaTime));
+        if (!aiming && !walking) yaw = Mathf.LerpAngle(yaw, target.eulerAngles.y, blend);
         if (readLook)
         {
             Vector2 mouse = HitBoss.Multiplayer.Skate.MobileRaceControls.TakeLook();
-            if(!Application.isMobilePlatform&&Cursor.lockState==CursorLockMode.Locked&&Mouse.current!=null&&!(UnityEngine.EventSystems.EventSystem.current?.IsPointerOverGameObject()??false))mouse+=Mouse.current.delta.ReadValue();
+            if(!Application.isMobilePlatform&&(Cursor.lockState==CursorLockMode.Locked||aiming)&&Mouse.current!=null&&!(UnityEngine.EventSystems.EventSystem.current?.IsPointerOverGameObject()??false))mouse+=Mouse.current.delta.ReadValue();
             if (mouse.sqrMagnitude > .01f)
             {
                 raceLookYaw = Mathf.DeltaAngle(0, raceLookYaw + mouse.x * sensitivity);
                 raceLookPitch = Mathf.Clamp(raceLookPitch - mouse.y * sensitivity, raceMinPitch, raceMaxPitch);
                 lastRaceLook = Time.unscaledTime;
             }
-            else if ((aimingCombat == null || !aimingCombat.IsChargingThrow) && Time.unscaledTime - lastRaceLook > 1.5f)
+            else if (!walking && (aimingCombat == null || !aimingCombat.IsChargingThrow) && Time.unscaledTime - lastRaceLook > 1.5f)
             {
                 raceLookYaw = Mathf.MoveTowardsAngle(raceLookYaw, 0, 135f * Time.deltaTime);
                 raceLookPitch = Mathf.MoveTowards(raceLookPitch, 12f, 40f * Time.deltaTime);
@@ -126,7 +155,9 @@ public class PlayerCamera : MonoBehaviour
         lookPoint.y = followY + (followRagdoll ? .25f : height + .35f);
 
         Vector3 backwards = Quaternion.Euler(raceLookPitch, yaw + raceLookYaw, 0f) * Vector3.back;
-        float availableDistance = distance + RaceSpeedEffect * .75f;
+        Vector3 shoulder = Quaternion.Euler(0, yaw + raceLookYaw, 0) * Vector3.right * (shoulderOffset * aimBlend);
+        lookPoint += shoulder;
+        float availableDistance = Mathf.Lerp(distance + RaceSpeedEffect * .85f, shoulderDistance, aimBlend);
         int mask = collisionLayers.value == 0 ? Physics.DefaultRaycastLayers : collisionLayers.value;
         int hitCount = Physics.SphereCastNonAlloc(lookPoint, collisionRadius, backwards, chaseHits,
             availableDistance, mask, QueryTriggerInteraction.Ignore);
@@ -150,11 +181,21 @@ public class PlayerCamera : MonoBehaviour
             ? followedBody.linearVelocity
             : displacement.sqrMagnitude > 64f ? Vector3.zero : displacement / deltaTime;
         velocity.y = 0;
-        float speed = followRagdoll ? 0f : Mathf.Min(velocity.magnitude, 48f);
+        float speed = followRagdoll ? 0f : Mathf.Min(velocity.magnitude, 100f);
         float blend = 1f - Mathf.Exp(-5f * Time.deltaTime);
         smoothedSpeed = Mathf.Lerp(smoothedSpeed, speed, blend);
-        RaceSpeedEffect = Mathf.InverseLerp(11f, 40f, smoothedSpeed);
-        if (raceCamera != null) raceCamera.fieldOfView = baseFieldOfView + RaceSpeedEffect * 19f;
+        float cruise = playerController != null ? Mathf.Max(10f, playerController.skateForwardSpeed) : 23f;
+        bool boosting = !followRagdoll && aimingCombat != null && aimingCombat.IsSpawned &&
+            aimingCombat.Player != null && aimingCombat.BoostSpeed > 0f;
+        boostBlend = Mathf.Lerp(boostBlend, boosting ? 1f : 0f, 1f - Mathf.Exp(-6f * Time.deltaTime));
+        float movement = Mathf.InverseLerp(2f, cruise, smoothedSpeed);
+        RaceSpeedEffect = Mathf.Clamp01(movement * .4f + boostBlend * .6f);
+        if (raceCamera == null) TryGetComponent(out raceCamera);
+        if (raceCamera != null)
+        {
+            float desired = raceFieldOfView + movement * 7f + boostBlend * boostFieldOfViewBonus;
+            raceCamera.fieldOfView = Mathf.Lerp(raceCamera.fieldOfView, Mathf.Lerp(desired, aimFieldOfView, aimBlend), blend);
+        }
     }
 
     void SetupCamera()
@@ -175,12 +216,26 @@ public class PlayerCamera : MonoBehaviour
 
     void LateUpdate()
     {
+        if (HitBoss.Multiplayer.SkateRoundSeries.Instance?.OnPodium == true && TryGetComponent(out Camera podiumCamera))
+        {
+            if (!wasOnPodium) podiumShotStarted = Time.unscaledTime;
+            wasOnPodium = true;
+            RaceSpeedEffect = 0;
+            blastShake = 0;
+            HitBoss.Multiplayer.RoundPodium.CameraView(podiumCamera, Time.unscaledTime - podiumShotStarted,
+                out var podiumPosition, out var podiumRotation);
+            transform.SetPositionAndRotation(podiumPosition, podiumRotation);
+            return;
+        }
         if (target == null)
             return;
 
         if (raceChase)
         {
+            if (wasOnPodium && raceCamera != null) raceCamera.fieldOfView = raceFieldOfView;
+            wasOnPodium = false;
             UpdateRaceChase();
+            ApplyBlastShake();
             return;
         }
 

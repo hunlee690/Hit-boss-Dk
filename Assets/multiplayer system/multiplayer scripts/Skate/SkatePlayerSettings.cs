@@ -10,5 +10,6 @@ namespace HitBoss.Multiplayer.Skate
         public Transform throwPoint;
         public float bombForwardSpeed = 12, bombUpwardSpeed = 4, minePlaceDistance = .6f;
         [Min(.1f)] public float slideCooldown = 2.2f;
+        [Min(1f)] public float shieldSeconds = 8f;
     }
 }

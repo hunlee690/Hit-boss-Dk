@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: mode-skate
   m_EditorClassIdentifier: Assembly-CSharp::HitBoss.Multiplayer.MultiplayerMode
   modeId: skate
-  displayName: Skate
+  displayName: Three Random Rounds
   sceneName: game 1
   maxPlayers: 20
   minPlayers: 2

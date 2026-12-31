@@ -12,7 +12,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3eccc20a8e6e4c942b6164bd285ed5cd, type: 3}
   m_Name: Mystery Box Rewards
   m_EditorClassIdentifier: Assembly-CSharp::HitBoss.Multiplayer.Skate.MysteryBoxRewards
-  bombPercent: 38.25
-  minePercent: 25.5
-  boostPercent: 21.25
-  spikesPercent: 15
+  bombPercent: 25
+  minePercent: 15
+  boostPercent: 20
+  spikesPercent: 10
+  fireballPercent: 15
+  shieldPercent: 15

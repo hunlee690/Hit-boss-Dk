@@ -98,9 +98,23 @@ namespace HitBoss.Multiplayer.Skate
         void LateUpdate()
         {
             bool show = skater != null && skater.IsSpawned && skater.CanAct && !skater.Player.IsPaused
-                && skater.IsChargingThrow && inventory != null;
+                && skater.IsAimingWeapon && inventory != null;
             trajectory.enabled = show;
             if (!show) return;
+            if (skater.Item.Value == (int)SkateWeapon.Fireball)
+            {
+                SkateWeaponAim.FireballLaunch(skater, skater.GrenadeAimDirection(), out var start, out var speed);
+                float reach = 50f;
+                foreach (var hit in Physics.SphereCastAll(start, .22f, speed.normalized, reach,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    if (hit.collider.transform.root != skater.transform.root &&
+                        hit.collider.GetComponentInParent<SkateNetworkItem>() == null)
+                        reach = Mathf.Min(reach, hit.distance);
+                trajectory.positionCount = 2;
+                trajectory.SetPosition(0, start);
+                trajectory.SetPosition(1, start + speed.normalized * reach);
+                return;
+            }
             SkateGrenadeLaunch.Calculate(skater, inventory, skater.ThrowCharge, skater.GrenadeAimDirection(),
                 out var origin, out var velocity);
 

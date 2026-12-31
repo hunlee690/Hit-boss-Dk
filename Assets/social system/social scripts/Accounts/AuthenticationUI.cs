@@ -14,6 +14,7 @@ namespace HitBoss.Authentication
         [SerializeField] GameObject loginPanel;
         [SerializeField] Slider progressBar;
         [SerializeField] TMP_Text statusText;
+        [SerializeField] TMP_Text loadingPercent;
         [SerializeField] Button playGamesButton;
         [SerializeField] Button googleButton;
         [SerializeField] Button guestButton;
@@ -23,6 +24,8 @@ namespace HitBoss.Authentication
         float logoutConfirmUntil;
         bool hidden;
         Coroutine fade;
+        float displayedProgress, targetProgress;
+        bool loading;
 
         void Start()
         {
@@ -72,8 +75,9 @@ namespace HitBoss.Authentication
             var manager = AuthenticationManager.Instance;
             if (manager == null) return;
             if (statusText != null) statusText.text = manager.Status;
-            if (progressBar != null) progressBar.value = manager.Progress;
+            targetProgress = manager.Progress;
             bool busy = manager.State == AuthenticationState.Initializing || manager.State == AuthenticationState.SigningIn;
+            loading = busy;
             if (loadingPanel != null) loadingPanel.SetActive(busy);
             if (loginPanel != null) loginPanel.SetActive(!busy && manager.State != AuthenticationState.Authenticated);
             if (retryButton != null) retryButton.gameObject.SetActive(manager.State == AuthenticationState.Error);
@@ -81,6 +85,14 @@ namespace HitBoss.Authentication
             if (googleButton != null) googleButton.interactable = !busy;
             if (guestButton != null) guestButton.interactable = !busy;
             if (manager.Ready) Hide(); else Show();
+        }
+        void Update()
+        {
+            displayedProgress = Mathf.MoveTowards(displayedProgress, Mathf.Clamp01(targetProgress), Time.unscaledDeltaTime * .8f);
+            if (progressBar != null) progressBar.SetValueWithoutNotify(displayedProgress);
+            if (loadingPercent != null)
+                loadingPercent.text = Mathf.RoundToInt(displayedProgress * 100) + "%" +
+                    (loading ? "  " + new string('.', 1 + (int)(Time.unscaledTime * 3) % 3) : "");
         }
 
         public void Show()
@@ -96,6 +108,9 @@ namespace HitBoss.Authentication
         public void Hide()
         {
             if (hidden || root == null) return;
+            displayedProgress = targetProgress = 1f;
+            if (progressBar != null) progressBar.SetValueWithoutNotify(1f);
+            if (loadingPercent != null) loadingPercent.text = "100%";
             hidden = true;
             fade = StartCoroutine(FadeOut());
         }

@@ -133,24 +133,26 @@ public class PlayerController : MonoBehaviour
             if (throwLayer >= 0) animator.SetLayerWeight(throwLayer, 0f);
         }
 
-        SetSkateMode(startInSkateMode);
+        var online = GetComponentInParent<HitBoss.Multiplayer.NetworkPlayer>();
+        if (online == null || !online.IsSpawned) SetSkateMode(startInSkateMode);
     }
 
     void Update()
     {
+        bool trail = HitBoss.Multiplayer.SkateRoundSeries.Instance?.Mode.Value == HitBoss.Multiplayer.RoundMode.TrailSurvival;
         if (Keyboard.current != null)
         {
-            if (Keyboard.current.nKey.wasPressedThisFrame)
+            if (Keyboard.current.nKey.wasPressedThisFrame && GetComponentInParent<HitBoss.Multiplayer.NetworkPlayer>() == null)
                 SetSkateMode(!skateMode);
 
-            if (Keyboard.current.spaceKey.wasPressedThisFrame && grounded && !jumping)
+            if (!trail && Keyboard.current.spaceKey.wasPressedThisFrame && grounded && !jumping)
                 StartJump();
 
-            if (!skateMode) ReadNormalInput();
         }
 
         if(skateMode)ReadSkateInput();
-        if(HitBoss.Multiplayer.Skate.MobileRaceControls.TakeJump()&&grounded&&!jumping)StartJump();
+        else ReadNormalInput();
+        if(HitBoss.Multiplayer.Skate.MobileRaceControls.TakeJump()&&!trail&&grounded&&!jumping)StartJump();
 
         UpdateAnimator();
     }
@@ -177,12 +179,18 @@ public class PlayerController : MonoBehaviour
 
     void ReadNormalInput()
     {
-        float x = 0f, y = 0f;
+        var stick = HitBoss.Multiplayer.Skate.MobileRaceControls.WalkingStick;
+        float x = stick.x;
+        float y = stick.y;
 
-        if (Keyboard.current.wKey.isPressed) y += 1f;
-        if (Keyboard.current.sKey.isPressed) y -= 1f;
-        if (Keyboard.current.dKey.isPressed) x += 1f;
-        if (Keyboard.current.aKey.isPressed) x -= 1f;
+        var keyboard = Keyboard.current;
+        if (keyboard != null)
+        {
+            if (keyboard.wKey.isPressed) y += 1f;
+            if (keyboard.sKey.isPressed) y -= 1f;
+            if (keyboard.dKey.isPressed) x += 1f;
+            if (keyboard.aKey.isPressed) x -= 1f;
+        }
 
         moveInput = Vector2.ClampMagnitude(new Vector2(x, y), 1f);
     }
@@ -205,7 +213,7 @@ public class PlayerController : MonoBehaviour
             desiredDirection.Normalize();
 
         bool moving = desiredDirection.sqrMagnitude > 0.01f;
-        float targetSpeed = moving ? moveSpeed : 0f;
+        float targetSpeed = moving ? moveSpeed * Mathf.Min(1, desiredDirection.magnitude) : 0f;
 
         currentMoveSpeed = Mathf.SmoothDamp(
             currentMoveSpeed,
@@ -241,8 +249,8 @@ public class PlayerController : MonoBehaviour
     {
         skateTurnTarget = 0f;
 
-        if (Keyboard.current?.aKey.isPressed==true) skateTurnTarget = -1f;
-        if (Keyboard.current?.dKey.isPressed==true) skateTurnTarget = 1f;
+        if (Keyboard.current?.aKey.isPressed==true || Keyboard.current?.leftArrowKey.isPressed==true) skateTurnTarget = -1f;
+        if (Keyboard.current?.dKey.isPressed==true || Keyboard.current?.rightArrowKey.isPressed==true) skateTurnTarget = 1f;
         if(HitBoss.Multiplayer.Skate.MobileRaceControls.Steering!=0)skateTurnTarget=HitBoss.Multiplayer.Skate.MobileRaceControls.Steering;
 
         float response = skateTurnTarget == 0f || skateTurnTarget * skateTurn < 0f
@@ -254,9 +262,11 @@ public class PlayerController : MonoBehaviour
     {
         if (rb == null) return;
 
-        bool braking = Keyboard.current != null && Keyboard.current.sKey.isPressed || HitBoss.Multiplayer.Skate.MobileRaceControls.Brake;
+        bool braking = Keyboard.current != null && (Keyboard.current.sKey.isPressed || Keyboard.current.downArrowKey.isPressed)
+            || HitBoss.Multiplayer.Skate.MobileRaceControls.Brake;
 
-        float targetSpeed = braking ? -skateReverseSpeed : skateForwardSpeed;
+        bool trail = HitBoss.Multiplayer.SkateRoundSeries.Instance?.Mode.Value == HitBoss.Multiplayer.RoundMode.TrailSurvival;
+        float targetSpeed = braking ? trail ? skateForwardSpeed * .58f : -skateReverseSpeed : skateForwardSpeed;
         float acceleration = braking ? skateBrakeSpeed : skateAcceleration;
 
         skateSpeed = Mathf.MoveTowards(
@@ -403,14 +413,12 @@ public class PlayerController : MonoBehaviour
         bool showPreview = customizationSkatePreview && HasSkateObjects(previewSkateObjects);
         bool showEquipped = skateMode && HasSkateObjects(equippedSkateObjects);
 
-        if (skateMesh != null)
-            skateMesh.SetActive(showPreview || showEquipped);
-
         SetSkateObjects(equippedSkateObjects, false);
         SetSkateObjects(previewSkateObjects, false);
 
         if (showPreview) SetSkateObjects(previewSkateObjects, true);
         else if (showEquipped) SetSkateObjects(equippedSkateObjects, true);
+        else if (skateMesh != null) skateMesh.SetActive(false);
 
         ApplySkateHeight(showPreview || showEquipped);
     }
@@ -421,7 +429,20 @@ public class PlayerController : MonoBehaviour
 
         foreach (GameObject obj in objects)
             if (obj != null)
+            {
                 obj.SetActive(active);
+                if (active)
+                {
+                    // A selected mesh can sit inside an inactive imported container.
+                    for (var parent = obj.transform.parent; parent != null && parent != transform; parent = parent.parent)
+                        if (!parent.gameObject.activeSelf) parent.gameObject.SetActive(true);
+                    foreach (var renderer in obj.GetComponentsInChildren<Renderer>(true))
+                    {
+                        renderer.enabled = true;
+                        renderer.forceRenderingOff = false;
+                    }
+                }
+            }
     }
 
     bool HasSkateObjects(GameObject[] objects)

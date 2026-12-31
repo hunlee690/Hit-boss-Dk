@@ -13,7 +13,9 @@ namespace HitBoss.Multiplayer
         public MainMenu mainMenu;
         public GameObject window, createArea, roomArea;
         public GameObject matchmakingWaitScreen;
-        public TMP_Text waitingTime;
+        public TMP_Text waitingTime, matchmakingTitle;
+        public Slider matchmakingProgress;
+        public TMP_Text matchmakingProgressText;
         public Button cancelMatchButton;
         public Button matterButton, closeButton, createButton, joinButton, leaveButton, readyButton, startButton, copyButton, refreshButton;
         public Button friendsTab, invitesTab, previousMode, nextMode;
@@ -76,11 +78,10 @@ namespace HitBoss.Multiplayer
             if (matchmakingWaitScreen != null) matchmakingWaitScreen.SetActive(false);
         }
 
-        public void FindOnlineMode(string scene) => FindOnlineMode(scene, null);
-
-        public void FindOnlineMode(string scene, string mapId)
+        public void FindOnlineMode(string scene, RoundMode? challenge)
         {
-            selectedMode = Array.FindIndex(manager.modes, m => m.sceneName == scene);
+            if (manager == null || manager.Busy) return;
+            selectedMode = Array.FindIndex(manager.modes, m => m != null && m.sceneName == scene);
             if (selectedMode < 0) return;
 
             matchmaking = true;
@@ -92,9 +93,10 @@ namespace HitBoss.Multiplayer
                 matchmakingWaitScreen.SetActive(true);
                 matchmakingWaitScreen.transform.SetAsLastSibling();
             }
+            if (matchmakingTitle != null)
+                matchmakingTitle.text = challenge.HasValue ? RoundArena.Title(challenge.Value).ToUpperInvariant() : "CHAMPION RACE";
 
-            UpdateMatchmakingUI();
-            _ = manager.FindOnlineAsync(selectedMode, mapId);
+            _ = manager.FindOnlineAsync(selectedMode, null, challenge);
         }
 
         async void CancelMatchmaking()
@@ -111,7 +113,7 @@ namespace HitBoss.Multiplayer
             if (matchmakingWaitScreen != null) matchmakingWaitScreen.SetActive(false);
             if (cancelMatchButton != null) cancelMatchButton.interactable = true;
 
-            mainMenu?.OpenMainMenu();
+            mainMenu?.OpenPlayModes();
         }
 
         void Update()
@@ -130,12 +132,19 @@ namespace HitBoss.Multiplayer
 
             if (manager.InMatch)
             {
-                matchmaking = false;
-                matchmakingWaitScreen.SetActive(false);
+                if (waitingTime != null) waitingTime.text = "LOADING MATCH" + new string('.', 1 + (int)(Time.unscaledTime * 3) % 3);
+                AnimateWaitingProgress();
                 return;
             }
 
             if (waitingTime == null) return;
+            if (manager.PublicMatch && manager.IsHost && manager.Room != null && manager.SearchSeconds > 0)
+            {
+                float progress = 1f - manager.SearchSeconds / (float)RoomManager.MatchmakingSeconds;
+                if (matchmakingProgress != null) matchmakingProgress.SetValueWithoutNotify(Mathf.Clamp01(progress));
+                if (matchmakingProgressText != null) matchmakingProgressText.text = "FINDING PLAYERS  " + Mathf.RoundToInt(progress * 100) + "%";
+            }
+            else AnimateWaitingProgress();
 
             if (manager.Room == null)
                 waitingTime.text = manager.Busy ? "Searching for players..." : manager.Status;
@@ -145,6 +154,11 @@ namespace HitBoss.Multiplayer
                 waitingTime.text = "Waiting for host...";
             else
                 waitingTime.text = manager.Status;
+        }
+        void AnimateWaitingProgress()
+        {
+            if (matchmakingProgress != null) matchmakingProgress.SetValueWithoutNotify(.2f + Mathf.PingPong(Time.unscaledTime * .65f, .65f));
+            if (matchmakingProgressText != null) matchmakingProgressText.text = "CONNECTING" + new string('.', 1 + (int)(Time.unscaledTime * 3) % 3);
         }
 
         static void Clear(Transform content)

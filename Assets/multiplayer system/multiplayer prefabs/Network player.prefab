@@ -2788,6 +2788,7 @@ MonoBehaviour:
   bombUpwardSpeed: 4
   minePlaceDistance: 1
   slideCooldown: 2.2
+  shieldSeconds: 8
 --- !u!1 &3402473761435352974
 GameObject:
   m_ObjectHideFlags: 0
@@ -7027,6 +7028,11 @@ MonoBehaviour:
   maxPitch: 65
   raceMinPitch: -35
   raceMaxPitch: 60
+  raceFieldOfView: 68
+  boostFieldOfViewBonus: 22
+  shoulderDistance: 2.6
+  shoulderOffset: 0.65
+  aimFieldOfView: 58
   smoothSpeed: 12
   verticalSmoothSpeed: 12
   collisionLayers:
